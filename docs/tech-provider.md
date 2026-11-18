@@ -91,9 +91,9 @@ Checklist in `coexistence-setup.md` "Before onboarding" / "Onboarding day". Key 
 
 ## Progress
 
-- [ ] Open decisions answered
-- [ ] 1. App created, Tech Provider onboarding page open
-- [ ] 2. Business verification submitted / verified
+- [x] Open decisions answered (2026-11-16): (a) new portfolio + new app; `/privacy` built in this app (`src/signup/privacy.ts`, `/data-deletion` redirects to its deletion section; set `PRIVACY_EMAIL`); domain `preppr-production.up.railway.app`; user enters legal entity + website on the verification form.
+- [x] 1. App created, Tech Provider onboarding page open (by 2026-11-18)
+- [x] 2. Business verification approved (2026-11-18)
 - [ ] 3. App settings complete
 - [ ] 4. App Review submitted / approved
 - [ ] 5. Embedded Signup configuration created

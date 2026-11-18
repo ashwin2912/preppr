@@ -151,3 +151,19 @@ describe("Embedded Signup", () => {
     expect(await h.db.select().from(kv).where(eq(kv.key, "signup:444"))).toHaveLength(0);
   });
 });
+
+describe("privacy page", () => {
+  it("is public, script-free and names the contact email", async () => {
+    const h = await harness({ env: { ...FORM, PRIVACY_EMAIL: "privacy@example.com", PRIVACY_OPERATOR: "Preppr" } });
+    const res = await h.app.request("/privacy");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const html = await res.text();
+    expect(html).toContain("mailto:privacy@example.com");
+    expect(html).toContain('id="deletion"');
+    expect(html).not.toContain("<script");
+    const del = await h.app.request("/data-deletion");
+    expect(del.status).toBe(302);
+    expect(del.headers.get("location")).toBe("/privacy#deletion");
+  });
+});

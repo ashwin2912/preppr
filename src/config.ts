@@ -65,6 +65,8 @@ const EnvSchema = z.object({
   ES_CONFIG_ID: z.string().optional(),
   ES_APP_SECRET: z.string().optional(),
   ES_GRAPH_VERSION: z.string().default("v27.0"),
+  PRIVACY_EMAIL: z.string().optional(),
+  PRIVACY_OPERATOR: z.string().default("Preppr"),
 });
 
 export type Config = {
@@ -144,6 +146,10 @@ export type Config = {
   sheetId?: string;
   /** Embedded Signup (coexistence onboarding page): Meta app id and Facebook Login for Business configuration id. */
   metaAppId?: string;
+  /** Contact on /privacy (privacy questions and deletion requests); unset = page says "the kitchen". */
+  privacyEmail?: string;
+  /** Who runs the service, named on /privacy. */
+  privacyOperator: string;
   esConfigId?: string;
   /**
    * App secret of the Tech Provider app that runs Embedded Signup, when it isn't
@@ -224,6 +230,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     googleServiceAccountJson: e.GOOGLE_SERVICE_ACCOUNT_JSON || undefined,
     sheetId: e.SHEET_ID || undefined,
     metaAppId: e.META_APP_ID || undefined,
+    privacyEmail: e.PRIVACY_EMAIL || undefined,
+    privacyOperator: e.PRIVACY_OPERATOR,
     esConfigId: e.ES_CONFIG_ID || undefined,
     esAppSecret: e.ES_APP_SECRET || undefined,
     esGraphVersion: e.ES_GRAPH_VERSION,
