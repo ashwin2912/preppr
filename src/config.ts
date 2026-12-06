@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { normalizePhone } from "./lib/phone";
+import { checkModules, type Module } from "./module";
+import { ALL_MODULES } from "./modules";
 
 const csv = (s: string) =>
   s
@@ -75,6 +77,8 @@ const EnvSchema = z.object({
 });
 
 export type Config = {
+  /** Enabled modules, in claim order (src/module.ts). */
+  modules: Module[];
   port: number;
   waProvider: "meta" | "d360";
   /** d360 only: expected value of the X-Preppr-Secret webhook header. */
@@ -218,7 +222,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   });
   const areas = csv(e.AREAS);
   if (areas.length === 0) throw new Error("AREAS must list at least one area");
+  checkModules(ALL_MODULES);
   return {
+    modules: ALL_MODULES,
     port: e.PORT,
     waProvider: e.WA_PROVIDER,
     waWebhookSecret: e.WA_WEBHOOK_SECRET,

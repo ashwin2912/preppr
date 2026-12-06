@@ -1,14 +1,14 @@
 /**
- * Create the coexistence menu-push template (MENU_TEMPLATE, default
- * daily_order_open, UTILITY, no dishes or prices) if it's missing, and print
- * its review status. With SHOPIFY_* set, the store's new-order template too.
+ * Create the templates the enabled modules send if they're missing, and print
+ * their review status: the kitchen's coexistence menu push (MENU_TEMPLATE,
+ * default daily_order_open, UTILITY, no dishes or prices), and with SHOPIFY_*
+ * set, the store's new-order template.
  *
  *   pnpm wa:templates:sync
  */
 import { loadConfig } from "../src/config";
 import { loadDotEnv } from "../src/lib/env";
 import { createProvider } from "../src/wa/provider";
-import { menuTemplateDef, storeTemplateDef } from "../src/wa/provider/types";
 
 loadDotEnv();
 const cfg = loadConfig();
@@ -18,8 +18,7 @@ if (provider.sandbox) {
   process.exit(0);
 }
 const all = await provider.listTemplates();
-const defs = [menuTemplateDef(cfg.menuTemplate, cfg.menuTemplateLang)];
-if (cfg.shopify) defs.push(storeTemplateDef(cfg.shopify.template ?? "store_new_order", cfg.menuTemplateLang));
+const defs = cfg.modules.flatMap((m) => m.templates?.(cfg) ?? []);
 for (const def of defs) {
   const existing = all.filter((t) => t.name === def.name && t.language === def.language);
   for (const t of existing) console.log(`${t.name} (${t.language}): ${t.status}${t.category ? ` · ${t.category}` : ""}`);

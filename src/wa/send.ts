@@ -4,6 +4,7 @@ import { kv, messages, outbox } from "../db/schema";
 import type { Q } from "../db/client";
 import { log } from "../lib/log";
 import type { Ctx } from "../ctx";
+import { moduleStaff, ownerPhones } from "../module";
 import { BODY_MAX } from "./client";
 import type { Outbound } from "./types";
 
@@ -19,9 +20,8 @@ export async function lastInboundAt(db: Q, phone: string): Promise<Date | null> 
   return row?.at ?? null;
 }
 
-/** Owner, operator and Shopify store numbers: always get messages, whatever the mode. Grants no commands. */
-export const isStaff = (ctx: Ctx, phone: string) =>
-  ctx.cfg.ownerNumbers.includes(phone) || ctx.cfg.operatorNumbers.includes(phone) || !!ctx.cfg.shopify?.numbers.includes(phone);
+/** Operators and each module's staff (owners, store phones): always get messages, whatever the mode. Grants no commands. */
+export const isStaff = (ctx: Ctx, phone: string) => ctx.cfg.operatorNumbers.includes(phone) || moduleStaff(ctx.cfg, phone);
 
 export const BOT_OFF_KEY = "bot:off";
 
@@ -140,7 +140,7 @@ export async function notifyOps(ctx: Ctx, alert: string, body: string, fields: R
   }
 }
 
-/** Send to every owner number (each gated by its own window). */
+/** Send to every module's owner numbers (each gated by its own window). */
 export async function notifyOwners(ctx: Ctx, body: string): Promise<void> {
-  for (const owner of ctx.cfg.ownerNumbers) await sendLongText(ctx, owner, body);
+  for (const owner of ownerPhones(ctx.cfg)) await sendLongText(ctx, owner, body);
 }

@@ -1,6 +1,6 @@
 import { and, count, eq, gte } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { customers, inbox, messages, rawWebhooks, type InboxRow, type RawWebhookRow } from "../db/schema";
+import { inbox, messages, rawWebhooks, type InboxRow, type RawWebhookRow } from "../db/schema";
 import type { Ctx } from "../ctx";
 import { log } from "../lib/log";
 import { normalizePhone } from "../lib/phone";
@@ -8,16 +8,9 @@ import { effectiveMode, isStaff, notifyOps, sendText } from "../wa/send";
 import { recordStatuses } from "../wa/statuses";
 import { type Incoming, type InboundMessage } from "../wa/types";
 import { dedupeKey, detectShape, normalizeInbound, type InboundEvent } from "../wa/normalize";
-import { handleCustomer, sendMenu } from "./customer";
-import { asksToOrder, handleOnboarding, needsOnboarding } from "./onboarding";
 import { recordContacts, recordEchoes, recordHistory } from "./coexistence";
-import { handleOwner } from "./owner";
-import { handleStore } from "../shopify/orderAlert";
-import { pingHeld } from "./review";
-import { forwardToOwner } from "./handoff";
-import { getState, tagIntent } from "./state";
-import { ParserUnavailable } from "../llm/types";
-import { currentMenu, ordersOpen } from "../domain/menu";
+import { tagIntent } from "./state";
+import { moduleFor, modulesOf } from "../module";
 
 export type Deps = Omit<Ctx, "db"> & { db: DB };
 
@@ -140,7 +133,7 @@ export async function handleInbound(deps: Deps, row: InboxRow) {
 
   const ctx: Ctx = { ...deps, out: { prefix: msg.id, n: 0 } };
 
-  if (!ctx.cfg.ownerNumbers.includes(phone)) {
+  if (!modulesOf(ctx.cfg).some((m) => m.rateLimitExempt?.(ctx.cfg, phone))) {
     const since = new Date(row.createdAt.getTime() - RATE_LIMIT.windowMs);
     const [{ n }] = (await deps.db
       .select({ n: count() })
@@ -154,19 +147,12 @@ export async function handleInbound(deps: Deps, row: InboxRow) {
   }
 
   await route(ctx, msg, row.profileName, row.attempts === 1);
-  await pingHeld(ctx, phone, msg.id);
 }
 
 /** Called once an inbox row has used up its retries. */
 export async function inboundFailed(deps: Deps, row: InboxRow, error?: unknown) {
   const ctx: Ctx = { ...deps, out: { prefix: `${row.waMessageId}:failed`, n: 0 } };
-  if (error instanceof ParserUnavailable) {
-    // The model is down: a person reads it instead of the customer retyping into the void.
-    const [c] = await deps.db.select().from(customers).where(eq(customers.phone, row.phone));
-    await forwardToOwner(ctx, c ?? null, toIncoming(row.payload, row.phone), "Bot couldn't read this (parser down), please reply by hand");
-    await sendText(ctx, row.phone, "Sorry, I'm having trouble reading messages right now. I've passed yours to the kitchen and they'll reply shortly 🙏");
-    return;
-  }
+  for (const m of modulesOf(deps.cfg)) if (await m.inboundFailed?.(ctx, row, error)) return;
   await sendText(ctx, row.phone, "Sorry, something went wrong on our side. Please try again in a minute 🙏");
 }
 
@@ -178,63 +164,13 @@ async function route(ctx: Ctx, msg: Incoming, profileName: string | null, firstA
     if (!isStaff(ctx, msg.phone) && (await effectiveMode(ctx)) !== "live") return;
     void ctx.wa.markReadTyping(msg.id);
   };
-  if (ctx.cfg.ownerNumbers.includes(msg.phone)) {
-    await markRead();
-    return handleOwner(ctx, msg);
-  }
-
-  if (ctx.cfg.shopify?.numbers.includes(msg.phone)) {
-    await markRead();
-    return handleStore(ctx, msg);
-  }
-
-  if (ctx.cfg.ownerOnly) {
-    log.info("owner-only mode, not an owner", { phone: msg.phone });
-    await tagIntent(ctx, msg.id, "owner_only_ignored");
+  // The first module that knows this phone by role, else the fallback module (kitchen customers).
+  const target = moduleFor(ctx.cfg, msg.phone);
+  if (!target?.module.handle) {
+    log.info("no module for sender, bot silent", { phone: msg.phone });
+    await tagIntent(ctx, msg.id, "unclaimed");
     return;
   }
-
-  const now = ctx.now();
-  await ctx.db.update(customers).set({ lastInboundAt: now }).where(eq(customers.phone, msg.phone));
-  let [customer] = await ctx.db.select().from(customers).where(eq(customers.phone, msg.phone));
-
-  if (customer?.status === "blocked") {
-    await ctx.db.update(messages).set({ intent: "blocked" }).where(eq(messages.waMessageId, msg.id));
-    return;
-  }
-
-  if (customer?.humanTakeoverUntil && customer.humanTakeoverUntil > now) {
-    log.info("takeover active, bot silent", { phone: msg.phone });
-    await ctx.db.update(messages).set({ intent: "takeover_silent" }).where(eq(messages.waMessageId, msg.id));
-    return;
-  }
-
-  const st = await getState(ctx, msg.phone);
-  // On a shared number, friends and suppliers write too: only numbers asking to order get sign-up.
-  if (!customer && ctx.cfg.unknownSenders === "order_only" && !st.state.startsWith("onboarding_") && !asksToOrder(msg)) {
-    log.info("unknown sender, bot silent", { phone: msg.phone });
-    await tagIntent(ctx, msg.id, "unknown_silent");
-    return;
-  }
-  await markRead();
-
-  // Known customers imported without a name get their WhatsApp profile name.
-  if (customer && !customer.name && profileName) {
-    [customer] = await ctx.db
-      .update(customers)
-      .set({ name: profileName, updatedAt: now })
-      .where(eq(customers.phone, msg.phone))
-      .returning();
-  }
-
-  if (needsOnboarding(customer ?? null) || st.state.startsWith("onboarding_")) {
-    const done = await handleOnboarding(ctx, msg, customer ?? null, st);
-    if (!done) return;
-    const menu = await currentMenu(ctx.db, now, ctx.cfg.tz);
-    if (menu && ordersOpen(menu, now)) await sendMenu(ctx, msg.phone, menu);
-    else await sendText(ctx, msg.phone, "Ordering is closed right now — the menu comes out each morning 🙏");
-    return;
-  }
-  [customer] = await ctx.db.select().from(customers).where(eq(customers.phone, msg.phone));
-  await handleCustomer(ctx, msg, customer!, st);
+  if (target.claimed) await markRead();
+  await target.module.handle(ctx, msg, { profileName, markRead });
 }

@@ -1,19 +1,16 @@
 import { Hono, type Context } from "hono";
 import { storeWebhook, type Deps } from "./flows/router";
-import { runCutoff } from "./jobs/cutoff";
 import { sql } from "drizzle-orm";
 import { backlog } from "./jobs/watchdog";
 import { createWorker, type WorkerOptions } from "./jobs/worker";
-import { registerAdmin } from "./admin/routes";
-import { registerOrderPage } from "./flows/orderPage";
 import { registerSignup } from "./signup/routes";
 import { registerPrivacy } from "./signup/privacy";
 import { registerHome } from "./signup/home";
-import { registerShopify } from "./shopify/routes";
 import { errFields, log } from "./lib/log";
 import { secretEquals } from "./wa/signature";
 import { verifyInbound } from "./wa/provider";
 import { healthReport } from "./jobs/watchdog";
+import { modulesOf } from "./module";
 
 export function createApp(baseDeps: Deps, workerOpts?: WorkerOptions) {
   const app = new Hono();
@@ -86,21 +83,10 @@ export function createApp(baseDeps: Deps, workerOpts?: WorkerOptions) {
     app.post(path, receive);
   }
 
-  registerAdmin(app, deps);
-  registerOrderPage(app, deps);
   registerSignup(app, deps);
   registerPrivacy(app, deps);
   registerHome(app, deps);
-  registerShopify(app, deps);
-
-  // X-Job-Secret (original) or Authorization: Bearer (Cloudflare Worker cron).
-  const cutoff = async (c: Context) => {
-    const bearer = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
-    if (!secretEquals(c.req.header("x-job-secret"), deps.cfg.jobSecret) && !secretEquals(bearer, deps.cfg.jobSecret)) return c.text("forbidden", 403);
-    return c.json(await runCutoff(deps));
-  };
-  app.post("/jobs/cutoff", cutoff);
-  app.post("/internal/cutoff", cutoff);
+  for (const m of modulesOf(deps.cfg)) m.routes?.(app, deps);
 
   return { app, drain: worker.drain, worker };
 }

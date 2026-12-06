@@ -4,22 +4,20 @@ import { handleInbound, inboundFailed, processWebhook, type Deps } from "../flow
 import { errFields, log } from "../lib/log";
 import { WaSendError } from "../wa/client";
 import { claimInbox, claimOutbox, claimRawWebhooks } from "./queue";
-import { sheetSyncer } from "./sheetSync";
-import { runMenuNudge } from "./menuNudge";
 import { runWatchdog } from "./watchdog";
+import { modulesOf, type Periodic as ModulePeriodic } from "../module";
 
 /** Delay before attempt n+1, indexed by attempts so far. Past the end: give up. */
 export const INBOX_BACKOFF_MS = [5_000, 30_000];
 export const OUTBOX_BACKOFF_MS = [2_000, 5_000, 15_000, 60_000, 180_000];
 export const RAW_BACKOFF_MS = [5_000, 30_000, 120_000];
 
-export const SHEET_SYNC_MS = 30_000;
 export const WATCHDOG_MS = 60_000;
 
 export type WorkerOptions = { concurrency?: number; pollMs?: number };
 
 /** Background chores run from the worker loop (not from tick/drain). */
-type Periodic = { name: string; everyMs: number; run: () => Promise<void>; last: number };
+type Periodic = ModulePeriodic & { last: number };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 1000);
 
@@ -43,8 +41,7 @@ export function createWorker(deps: Deps, opts: WorkerOptions = {}) {
   };
   const d: Deps = { ...deps, kick };
   periodic.push({ name: "watchdog", everyMs: WATCHDOG_MS, run: async () => void (await runWatchdog(d)), last: 0 });
-  periodic.push({ name: "menu_nudge", everyMs: WATCHDOG_MS, run: async () => void (await runMenuNudge(d)), last: 0 });
-  if (d.sheets) periodic.push({ name: "sheet_sync", everyMs: SHEET_SYNC_MS, run: sheetSyncer(d), last: 0 });
+  for (const m of modulesOf(d.cfg)) for (const p of m.periodic?.(d) ?? []) periodic.push({ ...p, last: 0 });
 
   async function runPeriodic() {
     const t = Date.now();
@@ -185,7 +182,7 @@ export function createWorker(deps: Deps, opts: WorkerOptions = {}) {
     await loop;
   }
 
-  return { tick, drain, ingest, start, stop, kick };
+  return { tick, drain, ingest, start, stop, kick, periodicNames: () => periodic.map((p) => p.name) };
 }
 
 export type Worker = ReturnType<typeof createWorker>;

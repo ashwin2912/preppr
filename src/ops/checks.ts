@@ -54,13 +54,17 @@ export async function runChecks(cfg: Config, provider: WaProvider, db: DB | null
       ? { result: "PASS", detail: w.url! }
       : { result: "FAIL", detail: `is ${w.url ?? "unset"}; want ${want} with ${D360_SECRET_HEADER} (pnpm wa:webhook:set)` };
   });
-  await step("template", async () => {
-    if (provider.sandbox) return { result: "N/A", detail: "sandbox has predefined templates only" };
-    const t = (await provider.listTemplates()).filter((x) => x.name === cfg.menuTemplate && x.language === cfg.menuTemplateLang);
-    if (!t.length) return { result: "FAIL", detail: `${cfg.menuTemplate} (${cfg.menuTemplateLang}) missing (pnpm wa:templates:sync)` };
-    const s = t[0]!.status.toUpperCase();
-    return { result: s === "APPROVED" ? "PASS" : "FAIL", detail: `${s}${t[0]!.category ? ` · ${t[0]!.category}` : ""}` };
-  });
+  // One line per template the enabled modules send ("template" when there's only one).
+  const defs = cfg.modules.flatMap((m) => m.templates?.(cfg) ?? []);
+  if (!defs.length) await step("template", async () => ({ result: "N/A", detail: "no module sends templates" }));
+  for (const def of defs)
+    await step(defs.length === 1 ? "template" : `template ${def.name}`, async () => {
+      if (provider.sandbox) return { result: "N/A", detail: "sandbox has predefined templates only" };
+      const t = (await provider.listTemplates()).filter((x) => x.name === def.name && x.language === def.language);
+      if (!t.length) return { result: "FAIL", detail: `${def.name} (${def.language}) missing (pnpm wa:templates:sync)` };
+      const s = t[0]!.status.toUpperCase();
+      return { result: s === "APPROVED" ? "PASS" : "FAIL", detail: `${s}${t[0]!.category ? ` · ${t[0]!.category}` : ""}` };
+    });
   await step("DB reachable", async () => {
     if (!db) return { result: "FAIL", detail: "DATABASE_URL not set" };
     await db.execute(sql`select 1`);

@@ -1,17 +1,16 @@
 import { eq } from "drizzle-orm";
-import { conversationState, customers, messages, waContacts } from "../db/schema";
+import { messages, waContacts } from "../db/schema";
 import { log } from "../lib/log";
 import { normalizePhone } from "../lib/phone";
 import { EchoSchema, HistorySchema, InboundMessageSchema, StateSyncSchema } from "../wa/types";
-import { TAKEOVER_MS } from "./handoff";
+import { modulesOf } from "../module";
 import type { Deps } from "./router";
 
 const at = (ts: string | undefined, fallback: Date) => (ts ? new Date(Number(ts) * 1000) : fallback);
 
 /**
- * The owner typed in a customer's chat from the WhatsApp Business app: keep
- * it in the chat log and pause the bot for that customer (RESUME turns it
- * back on), so the bot doesn't talk over the owner.
+ * The owner typed in a chat from the WhatsApp Business app: keep it in the
+ * chat log, then tell the modules (the kitchen pauses the bot for that customer).
  */
 export async function recordEchoes(deps: Deps, raw: unknown[]) {
   for (const r of raw) {
@@ -27,13 +26,8 @@ export async function recordEchoes(deps: Deps, raw: unknown[]) {
       .values({ waMessageId: e.id, phone: to, direction: "out", type: e.type, body: e.text?.body ?? null, raw: e, source: "app", createdAt: at(e.timestamp, deps.now()) })
       .onConflictDoNothing()
       .returning({ id: messages.waMessageId });
-    if (!inserted.length || deps.cfg.ownerNumbers.includes(to)) continue;
-    const until = new Date(deps.now().getTime() + TAKEOVER_MS);
-    const paused = await deps.db.update(customers).set({ humanTakeoverUntil: until }).where(eq(customers.phone, to)).returning({ phone: customers.phone });
-    if (paused.length) {
-      await deps.db.delete(conversationState).where(eq(conversationState.phone, to));
-      log.info("owner replied in app, bot paused", { phone: to });
-    }
+    if (!inserted.length) continue;
+    for (const m of modulesOf(deps.cfg)) await m.onEcho?.(deps, to);
   }
 }
 

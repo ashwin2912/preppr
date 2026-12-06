@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { outbox, waStatuses } from "../db/schema";
 import type { Ctx } from "../ctx";
+import { ownerPhones } from "../module";
 import { log } from "../lib/log";
 import { normalizePhone } from "../lib/phone";
 
@@ -67,7 +68,7 @@ export async function recordStatuses(ctx: Pick<Ctx, "db" | "cfg" | "now">, raw: 
     if (changed[0]?.status !== "failed" || s.status !== "failed") continue;
 
     const [o] = await ctx.db.select({ key: outbox.idemKey }).from(outbox).where(eq(outbox.waMessageId, s.id));
-    const toOwner = ctx.cfg.ownerNumbers.includes(values.recipient);
+    const toOwner = ownerPhones(ctx.cfg).includes(values.recipient);
     log.error("delivery failed", {
       alert: toOwner ? "owner_delivery_failed" : "delivery_failed",
       to: values.recipient,

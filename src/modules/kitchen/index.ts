@@ -1,0 +1,85 @@
+import { eq } from "drizzle-orm";
+import type { Context } from "hono";
+import { registerAdmin } from "../../admin/routes";
+import { conversationState, customers } from "../../db/schema";
+import { handleCustomerInbound } from "../../flows/customerInbound";
+import { forwardToOwner, TAKEOVER_MS } from "../../flows/handoff";
+import { registerOrderPage } from "../../flows/orderPage";
+import { handleOwner } from "../../flows/owner";
+import { pingHeld } from "../../flows/review";
+import { toIncoming } from "../../flows/router";
+import { runCutoff } from "../../jobs/cutoff";
+import { kitchenWatchdog } from "../../jobs/kitchenWatchdog";
+import { runMenuNudge } from "../../jobs/menuNudge";
+import { sheetSyncer } from "../../jobs/sheetSync";
+import { WATCHDOG_MS } from "../../jobs/worker";
+import { log } from "../../lib/log";
+import { ParserUnavailable } from "../../llm/types";
+import type { Module, Periodic } from "../../module";
+import { menuTemplateDef } from "../../wa/provider/types";
+import { sendText } from "../../wa/send";
+import { secretEquals } from "../../wa/signature";
+
+export const SHEET_SYNC_MS = 30_000;
+
+/** The tiffin kitchen: owner commands and chat, customer ordering, kitchen page, cutoff. */
+export const kitchenModule: Module = {
+  name: "kitchen",
+  staffPhones: (cfg) => cfg.ownerNumbers,
+  owners: (cfg) => cfg.ownerNumbers,
+  rateLimitExempt: (cfg, phone) => cfg.ownerNumbers.includes(phone),
+  claims: (cfg, phone) => cfg.ownerNumbers.includes(phone),
+  fallback: true,
+
+  async handle(ctx, msg, info) {
+    if (ctx.cfg.ownerNumbers.includes(msg.phone)) {
+      await handleOwner(ctx, msg);
+      return;
+    }
+    await handleCustomerInbound(ctx, msg, info);
+    await pingHeld(ctx, msg.phone, msg.id);
+  },
+
+  routes(app, deps) {
+    registerAdmin(app, deps);
+    registerOrderPage(app, deps);
+    // X-Job-Secret (original) or Authorization: Bearer (Cloudflare Worker cron).
+    const cutoff = async (c: Context) => {
+      const bearer = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+      if (!secretEquals(c.req.header("x-job-secret"), deps.cfg.jobSecret) && !secretEquals(bearer, deps.cfg.jobSecret)) return c.text("forbidden", 403);
+      return c.json(await runCutoff(deps));
+    };
+    app.post("/jobs/cutoff", cutoff);
+    app.post("/internal/cutoff", cutoff);
+  },
+
+  periodic(deps) {
+    const jobs: Periodic[] = [{ name: "menu_nudge", everyMs: WATCHDOG_MS, run: async () => void (await runMenuNudge(deps)) }];
+    if (deps.sheets) jobs.push({ name: "sheet_sync", everyMs: SHEET_SYNC_MS, run: sheetSyncer(deps) });
+    return jobs;
+  },
+
+  watchdog: kitchenWatchdog,
+
+  templates: (cfg) => [menuTemplateDef(cfg.menuTemplate, cfg.menuTemplateLang)],
+
+  /** The owner typed to a customer in the Business app: pause the bot for them (RESUME turns it back on). */
+  async onEcho(deps, to) {
+    if (deps.cfg.ownerNumbers.includes(to)) return;
+    const until = new Date(deps.now().getTime() + TAKEOVER_MS);
+    const paused = await deps.db.update(customers).set({ humanTakeoverUntil: until }).where(eq(customers.phone, to)).returning({ phone: customers.phone });
+    if (paused.length) {
+      await deps.db.delete(conversationState).where(eq(conversationState.phone, to));
+      log.info("owner replied in app, bot paused", { phone: to });
+    }
+  },
+
+  async inboundFailed(ctx, row, error) {
+    if (!(error instanceof ParserUnavailable)) return false;
+    // The model is down: a person reads it instead of the customer retyping into the void.
+    const [c] = await ctx.db.select().from(customers).where(eq(customers.phone, row.phone));
+    await forwardToOwner(ctx, c ?? null, toIncoming(row.payload, row.phone), "Bot couldn't read this (parser down), please reply by hand");
+    await sendText(ctx, row.phone, "Sorry, I'm having trouble reading messages right now. I've passed yours to the kitchen and they'll reply shortly 🙏");
+    return true;
+  },
+};
