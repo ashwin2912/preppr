@@ -6,7 +6,7 @@
  *
  *   pnpm wa:templates:sync
  */
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { loadDotEnv } from "../src/lib/env";
 import { createProvider } from "../src/wa/provider";
 

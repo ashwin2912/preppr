@@ -128,7 +128,7 @@ function signupPage(cfg: Deps["cfg"], token: string, nonce: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Connect WhatsApp</title><style>${CSS}</style></head>
 <body><main><div class="card">
-<h1>Connect ${esc(cfg.kitchenName)}'s WhatsApp</h1>
+<h1>Connect ${esc(cfg.businessName)}'s WhatsApp</h1>
 <p>This connects your WhatsApp Business app number to the ordering bot. Your chats and the app keep working.</p>
 <ol>
 <li>Tap <b>Connect</b> and log in with Facebook.</li>

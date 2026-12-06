@@ -4,7 +4,7 @@
  *
  *   pnpm wa:check
  */
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { connectPostgres } from "../src/db/client";
 import { loadDotEnv } from "../src/lib/env";
 import { formatChecks, runChecks } from "../src/ops/checks";

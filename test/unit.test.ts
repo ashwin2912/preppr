@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { connectPglite } from "../src/db/client";
 import { customers } from "../src/db/schema";
 import { buildMenu } from "../src/domain/menu";

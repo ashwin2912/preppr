@@ -8,7 +8,7 @@
  * Re-run after generating a new API key (docs/runbook.md). Meta: set the
  * webhook in the app dashboard instead.
  */
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { loadDotEnv } from "../src/lib/env";
 import { webhookMatches, webhookUrlFor, webhookUrlProblem } from "../src/ops/checks";
 import { createProvider } from "../src/wa/provider";

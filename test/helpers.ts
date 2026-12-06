@@ -1,5 +1,5 @@
 import { createApp } from "../src/app";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { connectPglite, type DB } from "../src/db/client";
 import { matchItem } from "../src/domain/order";
 import type { InterpretInput, Interpretation, Llm, OwnerAction, OwnerInterpretInput, ParsedMenu, ParsedProducts } from "../src/llm/types";

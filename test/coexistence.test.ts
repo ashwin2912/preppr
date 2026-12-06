@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { customers, messages, waContacts } from "../src/db/schema";
 import { BOT, harness, OWNER, testEnv } from "./helpers";
 

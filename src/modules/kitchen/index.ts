@@ -19,12 +19,14 @@ import type { Module, Periodic } from "../../module";
 import { menuTemplateDef } from "../../wa/provider/types";
 import { sendText } from "../../wa/send";
 import { secretEquals } from "../../wa/signature";
+import { kitchenConfig } from "./config";
 
 export const SHEET_SYNC_MS = 30_000;
 
 /** The tiffin kitchen: owner commands and chat, customer ordering, kitchen page, cutoff. */
 export const kitchenModule: Module = {
   name: "kitchen",
+  config: kitchenConfig,
   staffPhones: (cfg) => cfg.ownerNumbers,
   owners: (cfg) => cfg.ownerNumbers,
   rateLimitExempt: (cfg, phone) => cfg.ownerNumbers.includes(phone),

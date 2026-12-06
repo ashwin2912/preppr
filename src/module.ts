@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import type { Config } from "./config";
+import type { Config, ModuleConfigFn } from "./config";
 import type { Ctx } from "./ctx";
 import type { InboxRow } from "./db/schema";
 import type { Deps } from "./flows/router";
@@ -36,6 +36,8 @@ export type WatchdogTools = {
  */
 export type Module = {
   name: string;
+  /** Parse this module's settings from the environment: undefined = off; throw when partly set. */
+  config: ModuleConfigFn;
   /** Phones that may always receive messages (rollout gate). */
   staffPhones(cfg: Config): string[];
   /** Phones of the people who run the business: owner notices, delivery-failure alerts. */

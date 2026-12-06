@@ -12,7 +12,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { desc, like } from "drizzle-orm";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { connectPostgres } from "../src/db/client";
 import { kv } from "../src/db/schema";
 import { loadDotEnv, setEnvLines } from "../src/lib/env";

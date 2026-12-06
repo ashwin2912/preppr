@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { customers, outbox, rawWebhooks } from "../src/db/schema";
 import { shopifySign } from "../src/shopify/orderAlert";
 import { botOff } from "../src/wa/send";

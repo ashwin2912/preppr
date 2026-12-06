@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { WaSendError } from "../src/wa/client";
 import { classifySendError } from "../src/wa/errors";
 import { createProvider, verifyInbound } from "../src/wa/provider";

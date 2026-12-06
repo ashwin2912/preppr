@@ -14,7 +14,7 @@
  */
 import { readFileSync } from "node:fs";
 import { inArray } from "drizzle-orm";
-import { loadConfig } from "../src/config";
+import { loadConfig } from "../src/modules";
 import { connectPostgres } from "../src/db/client";
 import { rawWebhooks } from "../src/db/schema";
 import { loadDotEnv } from "../src/lib/env";

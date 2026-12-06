@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
-import { loadConfig } from "./config";
+import { loadConfig } from "./modules";
 import { connectPglite, connectPostgres } from "./db/client";
 import { log } from "./lib/log";
 import { loadDotEnv } from "./lib/env";
@@ -18,14 +18,21 @@ const db = cfg.databaseUrl ? await connectPostgres(cfg.databaseUrl) : await conn
 if (!cfg.databaseUrl) log.warn("DATABASE_URL not set: using in-memory PGlite, data is lost on restart");
 
 const wa = cfg.waDryRun ? new DryRunWaClient() : createProvider(cfg);
-const picked = llmFromEnv();
-if (!picked) throw new Error("No parser API key: set ANTHROPIC_API_KEY, or LLM_PROVIDER + LLM_API_KEY + LLM_MODEL");
-const { llm, label } = picked;
-const sheets = cfg.googleServiceAccountJson && cfg.sheetId ? new GoogleSheetSink(cfg.googleServiceAccountJson, cfg.sheetId) : undefined;
-if (!sheets) log.warn("Google Sheet sync off: set GOOGLE_SERVICE_ACCOUNT_JSON and SHEET_ID to turn it on");
+const modules = cfg.modules.map((m) => m.name);
+
+// Kitchen-only dependencies: the order parser and the Google Sheet export.
+const kitchen = modules.includes("kitchen");
+const picked = kitchen ? llmFromEnv() : null;
+if (kitchen && !picked) throw new Error("No parser API key: set ANTHROPIC_API_KEY, or LLM_PROVIDER + LLM_API_KEY + LLM_MODEL");
+const sheets = kitchen && cfg.googleServiceAccountJson && cfg.sheetId ? new GoogleSheetSink(cfg.googleServiceAccountJson, cfg.sheetId) : undefined;
+if (kitchen && !sheets) log.warn("Google Sheet sync off: set GOOGLE_SERVICE_ACCOUNT_JSON and SHEET_ID to turn it on");
+// Only kitchen code reads llm, and only when the kitchen is on.
+const llm = picked?.llm ?? (null as never);
 const { app, worker } = createApp({ db, wa, llm, cfg, sheets, now: () => new Date() });
 
-const server = serve({ fetch: app.fetch, port: cfg.port }, (info) => log.info("listening", { port: info.port, provider: cfg.waProvider, mode: cfg.botMode, dryRun: cfg.waDryRun, parser: label }));
+const server = serve({ fetch: app.fetch, port: cfg.port }, (info) =>
+  log.info("listening", { port: info.port, provider: cfg.waProvider, mode: cfg.botMode, dryRun: cfg.waDryRun, modules, parser: picked?.label ?? "none" }),
+);
 worker.start();
 
 // Cloud Run sends SIGTERM before stopping an instance. Unfinished rows stay in
