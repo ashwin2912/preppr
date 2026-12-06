@@ -3,7 +3,7 @@ import type { Deps } from "../flows/router";
 import { esc, page } from "../admin/html";
 
 /** Date shown on the policy; bump when the text changes. */
-export const PRIVACY_UPDATED = "2026-11-16";
+export const PRIVACY_UPDATED = "2026-12-03";
 
 /** Public privacy policy and data deletion instructions (Meta app settings need both URLs). */
 export function privacyHtml(operator: string, email?: string) {
@@ -16,10 +16,11 @@ export function privacyHtml(operator: string, email?: string) {
 <ul>
 <li><b>Customers:</b> name, WhatsApp phone number, delivery address and notes you give us, your orders, payments the kitchen records, and the messages you exchange with the kitchen's WhatsApp number.</li>
 <li><b>Kitchens:</b> the owner's name and phone number, menus, dishes and prices, and the WhatsApp Business account and phone number IDs from Meta. The access token Meta issues to connect the number is stored encrypted.</li>
+<li><b>Shopify stores that turn on order alerts:</b> the staff phone numbers that get alerts, their messages with us, and the alerts (order number, items and total). Shopify's notice to us also contains shopper details; we do not save those.</li>
 <li>Technical logs (request times, errors) without message text.</li>
 </ul>
 <h2>Why</h2>
-<p>Only to take and confirm orders, send the kitchen's daily menu to customers who asked for it, give the kitchen its order totals and delivery list, and keep track of what is owed. We do not sell data, show ads, or use it for anything else.</p>
+<p>Only to take and confirm orders, send the kitchen's daily menu to customers who asked for it, give the kitchen its order totals and delivery list, tell a store's staff about new orders, and keep track of what is owed. We do not sell data, show ads, or use it for anything else.</p>
 <h2>Who processes it</h2>
 <p>The kitchen you order from sees your details and orders. We use service providers to run the service: Meta (WhatsApp Business Platform), our hosting and database providers, a language model provider that reads order messages to understand what was ordered, and, if the kitchen turns it on, Google Sheets in the kitchen's own account. Error reports go to an error tracker without message text.</p>
 <h2>How long we keep it</h2>
@@ -31,11 +32,16 @@ export function privacyHtml(operator: string, email?: string) {
   return page(`Privacy policy · ${operator}`, `<h1>Privacy policy</h1>`, body);
 }
 
+/** Headers for the public, script-free pages (`/`, `/privacy`, `/signup` without a link). */
+export function staticPageHeaders(c: Context) {
+  c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  c.header("Cache-Control", "public, max-age=3600");
+}
+
 /** GET /privacy (and /data-deletion, the same page at the deletion section). No cookies, no scripts. */
 export function registerPrivacy(app: Hono, deps: Deps) {
   const send = (c: Context) => {
-    c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    c.header("Cache-Control", "public, max-age=3600");
+    staticPageHeaders(c);
     return c.html(privacyHtml(deps.cfg.privacyOperator, deps.cfg.privacyEmail));
   };
   app.get("/privacy", send);

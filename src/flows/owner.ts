@@ -15,13 +15,14 @@ import { cmdBalance, cmdBlock, cmdDues, cmdPaid, cmdPending, settlePayment } fro
 import { tagIntent } from "./state";
 import { pushMenu, STARTER_LIMIT } from "../jobs/menuPush";
 import { cmdBot, cmdReview, modeBanner } from "./review";
-import { cmdAddProducts, cmdCatalogMenu, cmdLink, cmdProducts, cmdRemoveProduct, copyMenuTo, handleCatalogButton, sendFormKit } from "./catalog";
+import { cmdAddProducts, cmdCatalogMenu, cmdProducts, cmdRemoveProduct, copyMenuTo, handleCatalogButton, sendPageKit } from "./catalog";
 import { kvDelete } from "../db/kv";
 import { ownerCtxKey, saveDraftMenu } from "./menuDraft";
 import { CHAT_EXAMPLES, handleOwnerChat, type ChatCommand } from "./ownerChat";
-import { cmdFormOrders, cmdHow, cmdMessage, cmdWhat } from "./ownerDay";
+import { cmdDayOrders, cmdHow, cmdMessage, cmdRoute, cmdRoutes, cmdWhat } from "./ownerDay";
+import { routedCfg } from "./routes";
 
-/** What the owner sees for /help in the WhatsForm flow: plain chat for dishes and menus, then the day commands. */
+/** What the owner sees for /help in the order-page flow: plain chat for dishes and menus, then the day commands. */
 export const DAY_HELP = `*Your dishes and today's menu*
 ${CHAT_EXAMPLES}
 
@@ -29,11 +30,14 @@ ${CHAT_EXAMPLES}
 /products — your dishes with numbers
 /how — today at a glance: orders, sales, menu
 /what — how much of each dish to make
-/orders — who ordered what
+/orders — who ordered what, by route
+/routes — orders per delivery route
+/route North — delivery list for one route (forward it to the driver)
+/route +12015551234 North — move a customer to a route
 /message — today's broadcast message to forward
 /app — your kitchen page (orders and totals; dishes and menu too)`;
 
-/** The menu-assistant commands (product list, daily menu, WhatsForm). */
+/** The menu-assistant commands (product list, daily menu). */
 export const PRODUCT_HELP = `*Products & menu*
 ${CHAT_EXAMPLES}
 
@@ -42,9 +46,8 @@ Or with commands:
 /add-product Dal 8oz 6, 16oz 10 — add dishes (one per line; Roti 1 each for no sizes)
 /edit-product 3 8oz 7, 16oz 11 — change a dish's sizes/prices (number from /products)
 /remove-product 3 — take a dish off the list
-/app — open your kitchen page: add dishes and sizes, make the menu, copy the WhatsForm lines
+/app — open your kitchen page: dishes, today's menu, orders by route
 /menu 1 3 5 cutoff 10:30 — today's menu from your products (or /menu dal, roti; /menu tomorrow: …)
-/link <form link> — put today's WhatsForm link into the broadcast
 /help — this list`;
 
 export const HELP = `${PRODUCT_HELP}
@@ -52,7 +55,11 @@ export const HELP = `${PRODUCT_HELP}
 *Owner commands*
 MENU <menu text> — set a menu, e.g. MENU Mon: Dal makhani 6, Jeera rice 4, Roti 1 each. Cutoff 10:30
 SUMMARY — full report for today
-ORDERS — quick list of orders so far
+/how — today at a glance · /what — how much of each dish to make
+/message — today's broadcast message to forward
+ORDERS — quick list of orders so far, by route
+/routes — orders per delivery route; /route <name> — delivery list for a driver
+/route <number> <route> — move a customer to a route
 CLOSE — stop taking orders now and send the summary
 OPEN [time] — reopen ordering until time (default: 30 min from now)
 RESUME <number> — turn the bot back on for a customer (also after you reply to them yourself)
@@ -81,7 +88,7 @@ const NOT_A_COMMAND = Symbol("not a command");
 
 export async function sendSummary(ctx: Ctx, to: string, menu: Menu): Promise<boolean> {
   const { rows, handoffs } = await loadSummaryData(ctx.db, menu, ctx.cfg.tz);
-  return sendLongText(ctx, to, (await modeBanner(ctx)) + buildSummary(menu, rows, handoffs, ctx.cfg));
+  return sendLongText(ctx, to, (await modeBanner(ctx)) + buildSummary(menu, rows, handoffs, await routedCfg(ctx.db, ctx.cfg)));
 }
 
 async function cmdMenu(ctx: Ctx, phone: string, text: string): Promise<unknown> {
@@ -119,13 +126,13 @@ async function publish(ctx: Ctx, phone: string, menuId: number) {
     // Only one menu per date exists, so publishing can't collide with another active one for the same day.
     const [pub] = await ctx.db.update(menus).set({ status: "active" }).where(eq(menus.id, m.id)).returning();
     await kvDelete(ctx.db, ownerCtxKey(phone));
-    if (ctx.cfg.orderChannel !== "bot") return sendFormKit(ctx, phone, pub!);
+    if (ctx.cfg.orderChannel === "page") return sendPageKit(ctx, phone, pub!);
     if (ctx.cfg.coexistence) return offerPush(ctx, phone, pub!);
     await sendText(ctx, phone, `✅ Published. Orders open until ${formatClock(m.cutoffAt, ctx.cfg.tz)}.\nForward the next message to your broadcast lists 👇`);
     await sendText(ctx, phone, formatBroadcast(pub!, ctx.cfg));
     return;
   }
-  if (ctx.cfg.orderChannel !== "bot") return sendFormKit(ctx, phone, m);
+  if (ctx.cfg.orderChannel === "page") return sendPageKit(ctx, phone, m);
   if (ctx.cfg.coexistence) return offerPush(ctx, phone, m);
   await sendText(ctx, phone, `This menu is already ${m.status}. Here's the broadcast again 👇`);
   await sendText(ctx, phone, formatBroadcast(m, ctx.cfg));
@@ -216,7 +223,7 @@ async function cmdResume(ctx: Ctx, phone: string, arg: string) {
   await sendText(ctx, phone, `Bot is back on for ${res[0]!.name ?? target}.`);
 }
 
-/** APP: private link to the kitchen page (dishes, menu, WhatsForm lines), valid 30 days. */
+/** APP: private link to the kitchen page (dishes, menu, orders by route), valid 30 days. */
 async function cmdApp(ctx: Ctx, phone: string) {
   const { publicUrl, adminSecret } = ctx.cfg;
   if (!publicUrl || !adminSecret) return sendText(ctx, phone, "The kitchen page isn't set up yet (needs PUBLIC_URL and ADMIN_SECRET).");
@@ -304,17 +311,21 @@ async function dispatch(ctx: Ctx, phone: string, cmd: string, arg: string, msg: 
     }
     case "HOW":
       return cmdHow(ctx, phone);
+    case "ROUTES":
+      return cmdRoutes(ctx, phone);
+    case "ROUTE":
+      return cmdRoute(ctx, phone, arg);
     case "WHAT":
       return cmdWhat(ctx, phone);
     case "MESSAGE":
     case "BROADCAST":
       return cmdMessage(ctx, phone);
     case "ORDERS": {
-      if (ctx.cfg.orderChannel !== "bot") return cmdFormOrders(ctx, phone);
+      if (ctx.cfg.orderChannel === "page") return cmdDayOrders(ctx, phone);
       const m = await ownerMenu(ctx.db, ctx.now(), ctx.cfg.tz);
       if (!m) return sendText(ctx, phone, "No published menu yet.");
       const { rows } = await loadSummaryData(ctx.db, m, ctx.cfg.tz);
-      await sendLongText(ctx, phone, buildOrdersList(m, rows, ctx.cfg));
+      await sendLongText(ctx, phone, buildOrdersList(m, rows, await routedCfg(ctx.db, ctx.cfg)));
       return;
     }
     case "CLOSE":
@@ -349,8 +360,6 @@ async function dispatch(ctx: Ctx, phone: string, cmd: string, arg: string, msg: 
     case "DELETEPRODUCT":
     case "REMOVEDISH":
       return cmdRemoveProduct(ctx, phone, arg);
-    case "LINK":
-      return cmdLink(ctx, phone, arg);
     case "APP":
     case "DASHBOARD":
     case "KITCHEN":
@@ -386,8 +395,8 @@ async function dispatch(ctx: Ctx, phone: string, cmd: string, arg: string, msg: 
       return cmdBlock(ctx, phone, arg, cmd === "BLOCK");
     case "HELP":
     case "COMMANDS":
-      // Menu assistant (WhatsForm flow): the short list, unless they ask for everything.
-      if (ctx.cfg.orderChannel !== "bot" && !/^all$/i.test(arg)) return sendText(ctx, phone, DAY_HELP);
+      // Order-page flow: the short list, unless they ask for everything.
+      if (ctx.cfg.orderChannel === "page" && !/^all$/i.test(arg)) return sendText(ctx, phone, DAY_HELP);
       return sendText(ctx, phone, HELP);
     default:
       return NOT_A_COMMAND;

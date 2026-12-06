@@ -3,11 +3,14 @@ import { customers, type Customer } from "../db/schema";
 import type { Ctx } from "../ctx";
 import { send, sendText } from "../wa/send";
 import { MEDIA_TYPES, type Incoming } from "../wa/types";
+import { routeFor, routesHaveRules } from "../domain/routes";
+import { loadRoutes, routedCfg } from "./routes";
 import { type ConvState, clearState, setState } from "./state";
 
 /**
- * Only numbers the kitchen doesn't know yet are onboarded (name → area →
- * note). Known customers (imported from the owner's contacts or a CSV, or
+ * Only numbers the kitchen doesn't know yet are onboarded: name → full address
+ * (the route comes from its zip/town) when the owner has set up routes, else
+ * name → area → note. Known customers (imported from the owner's contacts or a CSV, or
  * added with ADD) go straight to ordering, even without a name or area: the
  * owner fills those in (AREA, NAME, NOTE commands or a re-import).
  */
@@ -28,7 +31,7 @@ export function matchArea(input: string, areas: string[]): string | null {
 }
 
 async function askArea(ctx: Ctx, phone: string, context: Record<string, unknown>) {
-  const areas = ctx.cfg.areas;
+  const areas = (await routedCfg(ctx.db, ctx.cfg)).areas;
   const body = "Which area should we deliver to?";
   if (areas.length <= 3) {
     await send(ctx, { kind: "buttons", to: phone, body, buttons: areas.map((a, i) => ({ id: `area:${i}`, title: a })) });
@@ -42,6 +45,18 @@ async function askArea(ctx: Ctx, phone: string, context: Record<string, unknown>
     });
   }
   await setState(ctx, phone, "onboarding_area", context);
+}
+
+const ADDRESS_ASK = "What's your full delivery address? (house/building no., street, apt, town, zip)";
+
+/** Next step after the name: the address when routes have zips/towns, else the area picker. */
+async function askWhere(ctx: Ctx, phone: string, context: Record<string, unknown>) {
+  if (routesHaveRules(await loadRoutes(ctx.db, ctx.cfg))) {
+    await sendText(ctx, phone, ADDRESS_ASK);
+    await setState(ctx, phone, "onboarding_full_address", context);
+  } else {
+    await askArea(ctx, phone, context);
+  }
 }
 
 /**
@@ -62,7 +77,7 @@ export async function handleOnboarding(ctx: Ctx, msg: Incoming, customer: Custom
       await sendText(ctx, phone, `Welcome to ${ctx.cfg.kitchenName}! 🙏\nWhat name should we put on your orders?`);
       await setState(ctx, phone, "onboarding_name", context);
     } else {
-      await askArea(ctx, phone, context);
+      await askWhere(ctx, phone, context);
     }
     return false;
   }
@@ -82,15 +97,28 @@ export async function handleOnboarding(ctx: Ctx, msg: Incoming, customer: Custom
     }
     await update({ name });
     if (!fresh?.area) {
-      await askArea(ctx, phone, st.context);
+      await askWhere(ctx, phone, st.context);
       return false;
     }
     return finish(ctx, phone, name);
   }
 
+  if (st.state === "onboarding_full_address") {
+    const address = msg.replyId ? "" : msg.text.trim().replace(/\s+/g, " ");
+    if (address.length < 8 || !/\d/.test(address)) {
+      await sendText(ctx, phone, `Please type the full address with the house/building number 🙏\n${ADDRESS_ASK}`);
+      return false;
+    }
+    // No route match: the order still goes through; the owner sees it under "No route".
+    const area = routeFor(address, await loadRoutes(ctx.db, ctx.cfg));
+    await update({ addressNote: address.slice(0, 300), ...(fresh?.area ? {} : { area }) });
+    return finish(ctx, phone, fresh?.name ?? "");
+  }
+
   if (st.state === "onboarding_area") {
     const idx = msg.replyId?.startsWith("area:") ? Number(msg.replyId.slice(5)) : NaN;
-    const area = Number.isInteger(idx) ? (ctx.cfg.areas[idx] ?? null) : matchArea(msg.text, ctx.cfg.areas);
+    const areas = (await routedCfg(ctx.db, ctx.cfg)).areas;
+    const area = Number.isInteger(idx) ? (areas[idx] ?? null) : matchArea(msg.text, areas);
     if (!area) {
       await askArea(ctx, phone, st.context);
       return false;

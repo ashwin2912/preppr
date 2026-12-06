@@ -1,14 +1,10 @@
-# Owner assistant and kitchen page (WhatsForm flow)
+# Owner assistant and kitchen page
 
-The kitchen owner's tools while customers order through WhatsForm ([`whatsform-interim.md`](whatsform-interim.md)):
-- a **WhatsApp chat** with a private assistant, where she keeps her dishes and sets the daily menu by typing normally (since 2026-11-10, after her feedback that the page was one interface too many)
-- a **kitchen page** (web): the dashboard for orders, sales and what to make. Dishes and menus can still be edited there; it's the same data
+The kitchen owner's tools (customers order in chat with the same bot):
+- a **WhatsApp chat** from her personal number (`OWNER_NUMBERS`), where she keeps her dishes and sets the daily menu by typing normally, and checks the day (`/how`, `/what`, `/orders`, `/routes`, `/route`)
+- a **kitchen page** (web): the dashboard for orders by route, sales and what to make. Dishes, the menu and routes can be edited there too; it's the same data
 
-Customers never message this number. Overview, data and backlog: [`README.md`](README.md).
-
-It's the normal Preppr app with two settings:
-- `OWNER_ONLY=1`: only `OWNER_NUMBERS` get answers. Anyone else is recorded (`messages.intent = owner_only_ignored`) and ignored.
-- `ORDER_CHANNEL=whatsform`: Publish replies with a broadcast containing the permanent form link; the form shows the menu itself. There's no order summary at cutoff, and `/help` shows the short list.
+Settings: `OWNER_ONLY=0`, `ORDER_CHANNEL=bot`. (`OWNER_ONLY=1` makes the bot answer only owners again; strangers are recorded as `owner_only_ignored`.) Overview, data and backlog: [`README.md`](README.md).
 
 ## Kitchen page
 
@@ -18,19 +14,21 @@ It's the normal Preppr app with two settings:
 
 **Today tab**
 1. **No menu yet:** only **Create today's menu** (or **Add your first dish** if she has none). Everything else is greyed out.
-2. **Menu card:** the date, "N items on the menu" with dish chips, and **Edit**. Edit opens the picker page: her dishes with a checkbox per size, with today's choices pre-ticked, then **Save menu**.
-   - Menus set here have **no cutoff**: they run to 23:59, and the broadcast says "Order here 👉 link".
-3. **Send today's broadcast:** the order form link (saved once) and the broadcast message to copy. The form itself shows the published menu by itself ([`whatsform-interim.md`](whatsform-interim.md)).
-4. **Orders and sales:** two tiles, from `form_responses`.
-5. **Needs a look:** a banner when submissions had answers that didn't match the menu.
+2. **Menu card:** the date, "N items on the menu" with dish chips, and **Edit**. Edit opens the picker: a checkbox per size (today's pre-ticked) and **Orders close at** (default `CUTOFF_TIME`), then **Save menu**. Saving publishes it.
+3. **Send today's broadcast:** the message to copy into her broadcast lists; it links to the bot's chat.
+4. **Orders and sales:** two tiles.
+5. **Needs a look:** a banner when orders were flagged.
 6. **What to make:** sizes with units add up ("Palak Paneer — 56 oz (5× 8oz, 1× 16oz)"). S/M/L and Half/Full are counted, and plain dishes are a count.
-7. **Orders:** name, time, items, area, note, total, and a **remove** link for test orders.
-8. **Connect WhatsForm (one time):** the Custom Script line (`/wf.js`) and the private webhook URL.
+7. **Orders by route:** a heading per route (count and total), chips to jump to a route, then each order: name, time, items, address, tap-to-call phone, note, total, a **route** picker (moves that customer, for this and later orders) and **remove**.
 
-**Products tab:** her dishes with sizes, **Edit**, and **+ Add dish**.
+**Dishes tab:** her dishes with sizes, **Edit**, and **+ Add dish**.
 - The add form has a name field and six size + price rows. For a single price, she fills in only the price and it becomes "each".
 - Duplicate names and bad prices are refused. Remove asks first and is soft (old menus keep the dish).
 - The numbers match `/menu 1,2,3` on WhatsApp.
+
+**Routes tab:** one line per route, `North: 08817, 08820, Edison` (zips and towns). New customers' full address picks the route: the last 5-digit zip first, then a town named as a whole word; no match or two matches = "No route". Saving fills in customers who have no route yet from their address, never ones set by hand. Below: customers with no route, each with a picker.
+
+**Customers tab:** everyone, with address, last order and a route picker; .vcf/.csv import.
 
 ## Plain chat: dishes and the daily menu
 
@@ -59,19 +57,19 @@ She types normally, no commands to remember. Every change ends in a preview with
 
 ## WhatsApp commands
 
-`/help` shows the plain-chat examples above, then these read-only commands:
-
 | Command | Reply |
 |---|---|
-| `/how` | Today at a glance: orders, sales, menu, whether the form link is saved, orders that need a look |
+| `/how` | Today at a glance: orders, sales, menu, orders that need a look |
 | `/what` | What to make, same as the page |
-| `/orders` | Today's orders, numbered, with a total |
-| `/message` | Today's broadcast with the form link filled in, ready to forward |
+| `/orders` | Today's orders grouped by route (✅ confirmed, ⏳ not yet) |
+| `/routes` | Orders and sales per route; how many have no route |
+| `/route North` | That route's delivery list (name, dishes, address, phone, note) to forward to the driver |
+| `/route +12015551234 South` | Move a customer to a route |
+| `/message` | Today's broadcast, ready to forward |
+| `CLOSE` / `SUMMARY` | Stop orders now and get the summary / the summary any time (kitchen totals, delivery list by route) |
 | `/app` | The kitchen page link |
 
-The slash is optional (`what` = `/what`).
-
-The older command forms still work (`/help all` lists everything):
+The slash is optional (`what` = `/what`). `/help` lists everything (payments, `BOT OFF`, `ADD`, `NAME`, …).
 
 | Command | What it does |
 |---|---|
@@ -79,39 +77,25 @@ The older command forms still work (`/help all` lists everything):
 | `/add-product Dal 8oz 6, 16oz 10` | Add a dish (one per line). Preview → Save |
 | `/edit-product 3 …` | Change a dish's sizes or prices |
 | `/remove-product 3` | Take a dish off the list |
-| `/menu 1,2,3 [cutoff 11am]` / `/menu tomorrow: dal, roti` | Draft a menu → Publish → form lines and broadcast |
-| `/link <url>` | Save the order form link (once; it goes into every broadcast) |
+| `/menu 1,2,3 [cutoff 11am]` / `/menu tomorrow: dal, roti` | Draft a menu → Publish → broadcast |
 
 **How dish text is read:** a strict code parser first (`parseProductLine`). Only if it fails does the model read it (`llm.parseProducts`). Any price the model returns must appear in her text. Nothing is saved before she taps Save.
-
-## Orders from WhatsForm (webhook)
-
-1. **Connect:** on the Today tab, open **Connect WhatsForm** for the URL `/webhooks/whatsform/<token>` (the token is derived from `ADMIN_SECRET`; a GET on the URL answers "OK" for checking).
-2. **In WhatsForm:** the order form → Settings → Integrations → Webhook → POST → that URL. The "Your order" answer is read as order text (our script's format, or typed); older one-number-per-dish questions ("Dal – 8oz – $6") still match too.
-3. **What the app does with each submission** (`src/flows/formOrders.ts`, `src/domain/formOrders.ts`):
-   - **Answers become order lines:** keys are matched to the day's menu lines (`Dal – 8oz – $6`, `Dal – 8oz`, or `Dal 8oz`, normalized), and number answers become lines.
-   - **Prices come from the menu in code;** the form's own Total is ignored.
-   - **Customer details:** name, phone, area, address and note are picked up by key. The customer is saved to `customers`, filling only empty fields.
-   - **Unknown answers are kept, not dropped:** an answer that matches nothing (e.g. a renamed question) is stored in `unmatched` and flagged on the page.
-   - **Redeliveries:** deduped on WhatsForm's response number, or a hash of the body.
-   - **Which menu:** the submission is attached to today's menu (or the latest published one).
-4. **Unverified:** WhatsForm's real payload shape. After the first real submission, check `select raw, lines_json, unmatched from form_responses order by id desc limit 1` and adjust the parser if needed.
 
 ## Deployment (as running)
 
 | | |
 |---|---|
-| App | Railway project `preppr`, service `preppr` → `https://preppr-production.up.railway.app` |
-| DB | Neon project `preppr`, branch `main` (pooled URL in `DATABASE_URL`) |
+| App | Railway project `preppr`, service `preppr` → `https://preppr.vybd.ai` |
+| DB | Neon project `vybd` (`weathered-grass-18825116`), branch `production` (direct URL in `DATABASE_URL`) |
 | WhatsApp | Meta app `887855374352099` in the kitchen's business portfolio; test number +1 555-178-8619 |
 | Model | Groq `openai/gpt-oss-120b` (`LLM_PROVIDER=openai`, `LLM_BASE_URL=https://api.groq.com/openai/v1`) |
 
 Variables, as in `.env.assistant`, which is gitignored:
 - **WhatsApp:** `WA_PROVIDER=meta`, `WA_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_APP_SECRET`, `WA_VERIFY_TOKEN`, `BOT_NUMBER`, `WA_DRY_RUN=0`
 - **People:** `OWNER_NUMBERS`
-- **Mode:** `OWNER_ONLY=1`, `ORDER_CHANNEL=whatsform`, `BOT_MODE=live`
+- **Mode:** `OWNER_ONLY=0`, `ORDER_CHANNEL=bot`, `BOT_MODE=live`
 - **Model:** `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`
-- **Kitchen:** `KITCHEN_NAME`, `TZ`, `CUTOFF_TIME`, `AREAS` (required by config, unused here)
+- **Kitchen:** `KITCHEN_NAME`, `TZ`, `CUTOFF_TIME`, `AREAS` (fallback route names until the Routes tab is saved)
 - **Set directly in Railway:** `DATABASE_URL`, `JOB_SECRET`, `ADMIN_SECRET`, `PUBLIC_URL`
 
 ### Operations
@@ -140,10 +124,10 @@ Variables, as in `.env.assistant`, which is gitignored:
 
 ## Smoke test
 
-From an owner number:
-1. On WhatsApp: `add dal 8oz 6, 16oz 10` → Save, `add roti 1 each` → Save, `paneer tikka S 5 M 8 L 12` → Save. `/products` lists 3.
-2. `today dal, roti` → preview; `add paneer large` → new preview; `cutoff 11` → new preview; Publish. Check the broadcast. `/link <url>`, then open the form link: it shows the menu. On `/app`, Today shows the same menu with the form link saved.
-3. Next day: `same as yesterday but no roti` → preview without Roti.
-4. Submit a test order through the WhatsForm form (or POST to the webhook URL). Check the Today tab, `/how`, `/what` and `/orders`.
-5. From a phone not in `OWNER_NUMBERS`: message the test number. It should get no reply.
-6. `railway up` again, then check `/app` → Products still lists everything (the data is in Neon).
+From an owner number, plus one verified tester number:
+1. On WhatsApp: `add dal 8oz 6, 16oz 10` → Save, `add roti 1 each` → Save. `/products` lists 2.
+2. `/app` → Routes: `North: 08817` → Save.
+3. `today dal, roti cutoff 11` → preview → Publish. Check the broadcast.
+4. Tester: `Order` → name → `12 Oak St, Edison NJ 08817` → `2 dal 8oz, 3 roti` → Confirm.
+5. Owner: `/how`, `/what`, `/orders` (under *North*), `/route north`. The kitchen page shows the order under North.
+6. `CLOSE` → summary with the delivery list by route.

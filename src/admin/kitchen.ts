@@ -4,15 +4,15 @@ import { formatInTimeZone } from "date-fns-tz";
 import type { Deps } from "../flows/router";
 import { customerDevices, customers, menus, orders, products, type Customer, type Menu, type Product, type ProductSize } from "../db/schema";
 import { importCustomers, parseContactsVcf, parseCustomersCsv, type ImportReport } from "../domain/importCustomers";
-import { prepTotals } from "../domain/formOrders";
-import { formatFormBroadcast } from "../domain/menu";
+import { prepTotals } from "../domain/prep";
 import { money } from "../domain/order";
 import { formatSizes, isUnitLabel, menuItemsFromPicks, nameKey, shortMoney, type MenuPick } from "../domain/products";
-import { activeProducts, orderLink, setFormLink } from "../flows/catalog";
-import { cancelDayOrder, dayOrders, trustDayOrder, type DayOrder } from "../flows/dayOrders";
-import { formWebhookPath } from "../flows/formOrders";
+import { activeProducts, broadcastText, orderLink } from "../flows/catalog";
+import { cancelDayOrder, dayOrders, orderIdOf, trustDayOrder, type DayOrder } from "../flows/dayOrders";
+import { formatRouteLines, groupByRoute, NO_ROUTE, parseRouteLines, routesHaveRules } from "../domain/routes";
+import { loadRoutes, routeNames, saveRoutes, setCustomerRoute } from "../flows/routes";
 import { blockedText, upsertMenu } from "../flows/menuDraft";
-import { formatDay, localDate, zonedInstant } from "../lib/time";
+import { formatClock, formatDay, localDate, parseClock, zonedInstant } from "../lib/time";
 import { esc, page } from "./html";
 import { readForm, sameOrigin } from "./http";
 import { signSignupToken, signupEnabled } from "../signup/routes";
@@ -38,6 +38,9 @@ button.ghost,.btn.ghost{background:var(--chip);color:var(--ink)}button.danger{ba
 .row2{display:flex;gap:8px}.row2>*{flex:1}
 .flash{background:var(--accent);color:#fff;border-radius:8px;padding:8px 12px;margin:12px 0}.flash.err{background:var(--warn)}
 .copyrow{display:flex;justify-content:flex-end;margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.chips a{padding:5px 10px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:13px;font-weight:600}
+.route{margin:14px 0 4px;font-size:15px;display:flex;justify-content:space-between;gap:8px;border-bottom:2px solid var(--line);padding-bottom:4px}.route:first-of-type{margin-top:0}
+select.mini{width:auto;padding:3px 6px;font-size:13px;margin-top:4px}
 .tabs{display:flex;gap:6px;margin:12px 0 0}.tabs a{flex:1;text-align:center;padding:8px;border-radius:10px;background:var(--chip);color:var(--ink);font-weight:600}.tabs a.on{background:var(--accent);color:#fff}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.stat b{display:block;font-size:22px}.stat span{color:var(--muted);font-size:12px}
@@ -80,8 +83,15 @@ export function productFromForm(f: Record<string, string>): { name: string; size
   return { name, sizes };
 }
 
-const tabs = (on: "today" | "products" | "customers") =>
-  `<nav class="tabs"><a class="${on === "today" ? "on" : ""}" href="${BASE}">Today</a><a class="${on === "products" ? "on" : ""}" href="${BASE}/products">Products</a><a class="${on === "customers" ? "on" : ""}" href="${BASE}/customers">Customers</a></nav>`;
+const tabs = (on: "today" | "products" | "customers" | "routes") =>
+  `<nav class="tabs"><a class="${on === "today" ? "on" : ""}" href="${BASE}">Today</a><a class="${on === "products" ? "on" : ""}" href="${BASE}/products">Dishes</a><a class="${on === "routes" ? "on" : ""}" href="${BASE}/routes">Routes</a><a class="${on === "customers" ? "on" : ""}" href="${BASE}/customers">Customers</a></nav>`;
+
+/** A small route picker that saves on change (posts to `action`). */
+function routeSelect(action: string, names: string[], current: string | null, back: string) {
+  const cur = names.find((n) => n.toLowerCase() === (current ?? "").trim().toLowerCase()) ?? "";
+  const opts = [`<option value=""${cur ? "" : " selected"}>${NO_ROUTE}</option>`, ...names.map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`)].join("");
+  return `<form method="post" action="${action}"><input type="hidden" name="back" value="${esc(back)}"><select class="mini" name="route" aria-label="Route" onchange="this.form.submit()">${opts}</select><noscript><button class="link" type="submit">save</button></noscript></form>`;
+}
 
 function productForm(p: { id?: number; name: string; sizes: ProductSize[] }, error?: string) {
   const rows = Array.from({ length: SIZE_ROWS }, (_, i) => {
@@ -110,7 +120,7 @@ ${items ? `<ul class="list">${items}</ul>` : `<p class="muted">No dishes yet. Ad
 <p class="muted">The numbers work on WhatsApp too: <b>/menu 1,2,3</b>.</p></div>`;
 }
 
-function menuPicker(list: Product[], current: Menu | null) {
+function menuPicker(list: Product[], current: Menu | null, cutoff: string) {
   const chosen = new Set((current?.items ?? []).map((i) => `${i.product_id}:${i.size}`));
   const picks = list
     .map(
@@ -125,6 +135,7 @@ function menuPicker(list: Product[], current: Menu | null) {
   return `<form class="card" method="post" action="${BASE}/menu"><h2>Today's menu</h2>
 <p class="muted">Tick what you're making today.</p>
 ${picks}
+<label for="cutoff">Orders close at</label><input type="time" id="cutoff" name="cutoff" value="${esc(cutoff)}" required>
 <div class="bar"><a class="btn ghost" href="${BASE}">Cancel</a><button type="submit">Save menu</button></div></form>
 <p class="muted">Something missing? <a href="${BASE}/p/new">Add a dish</a> first.</p>`;
 }
@@ -153,51 +164,71 @@ function prepCard(m: Menu, list: DayOrder[]) {
   return `<div class="card prep"><h2>What to make</h2>${items ? `<ul class="list">${items}</ul>` : `<p class="muted">No orders yet. Totals show up here as orders come in.</p>`}</div>`;
 }
 
-/** The order form/page shows the published menu by itself: only the broadcast is left to do (and, for WhatsForm, the link once). */
-function formSteps(m: Menu, link: string | null, deps: Deps) {
-  const page = deps.cfg.orderChannel === "page";
-  const linkRow = page
-    ? `<label>Your order page</label><p><code id="ol">${esc(link ?? "set PUBLIC_URL")}</code></p><div class="copyrow"><button type="button" class="ghost" data-copy="ol">Copy link</button></div>`
-    : `<label>Order form link${link ? "" : " (paste it once)"}</label>
-<form method="post" action="${BASE}/link" class="row2"><input type="url" name="url" value="${esc(link ?? "")}" placeholder="https://whatsform.com/…"><button type="submit" style="flex:0">Save</button></form>`;
-  return `<details class="card" open><summary>${link ? "Send today's broadcast" : "Set up your order form link (one time)"}</summary>
-${link ? `<p class="muted">Your order ${page ? "page" : "form"} shows this menu now.</p>` : ""}
+/** The broadcast to forward to her lists (with the order page link when that's on). */
+function broadcastCard(m: Menu, deps: Deps) {
+  const link = orderLink(deps);
+  const linkRow = link
+    ? `<label>Your order page</label><p><code id="ol">${esc(link)}</code></p><div class="copyrow"><button type="button" class="ghost" data-copy="ol">Copy link</button></div>`
+    : "";
+  return `<details class="card"><summary>Send today's broadcast</summary>
 ${linkRow}
 <label>Send this to your broadcast list</label>
-<textarea id="bc" readonly rows="9">${esc(formatFormBroadcast(m, deps.cfg, link, false))}</textarea>
+<textarea id="bc" readonly rows="9">${esc(broadcastText(m, deps.cfg))}</textarea>
 <div class="copyrow"><button type="button" class="ghost" data-copy="bc">Copy message</button></div></details>`;
 }
 
-const SOURCE_LABEL: Record<DayOrder["source"], string> = { page: "order page", form: "WhatsForm", bot: "chat" };
+const SOURCE_LABEL: Record<DayOrder["source"], string> = { page: "order page", bot: "WhatsApp" };
 
-function ordersCard(list: DayOrder[], tz: string) {
-  const items = list
-    .map((r) => {
+function ordersCard(list: DayOrder[], tz: string, names: string[]) {
+  const item = (r: DayOrder) => {
       const who = r.name ?? r.phone ?? "Someone";
       const what = r.lines.map((l) => `${l.qty}× ${l.name}`).join(", ") || "no dishes";
-      const where = [r.area, r.address].filter(Boolean).join(" · ");
+      const where = [r.address ? esc(r.address) : "", r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : ""].filter(Boolean).join(" · ");
       const trust = r.canTrust
         ? `<form method="post" action="${BASE}/o/${esc(r.key)}/trust"><button class="link" type="submit">it's them ✓</button></form>`
         : "";
       return `<li class="order"><span><span class="who">${esc(who)}</span> <span class="muted">${esc(formatInTimeZone(r.createdAt, tz, "h:mm a"))} · ${SOURCE_LABEL[r.source]}</span><br>
-<span class="what">${esc(what)}</span>${where ? `<br><span class="muted">${esc(where)}</span>` : ""}${r.note ? `<br><span class="muted">📝 ${esc(r.note)}</span>` : ""}
-${r.check.length ? `<br><span class="chip warn">check: ${esc(r.check.join("; "))}</span>` : ""}</span>
+<span class="what">${esc(what)}</span>${where ? `<br><span class="muted">${where}</span>` : ""}${r.note ? `<br><span class="muted">📝 ${esc(r.note)}</span>` : ""}
+${r.check.length ? `<br><span class="chip warn">check: ${esc(r.check.join("; "))}</span>` : ""}
+${names.length > 1 || r.area ? routeSelect(`${BASE}/o/${esc(r.key)}/route`, names, r.area, BASE) : ""}</span>
 <span><b>${esc(money(r.totalCents))}</b>${trust}<form method="post" action="${BASE}/o/${esc(r.key)}/cancel" onsubmit="return confirm('Remove this order?')"><button class="link" type="submit">remove</button></form></span></li>`;
+  };
+  if (!list.length) return `<div class="card"><h2>Orders (0)</h2><p class="muted">Orders show up here as customers send them.</p></div>`;
+  const groups = groupByRoute(list, (r) => r.area, names);
+  const anchor = (i: number) => `route-${i}`;
+  const chips = groups.length > 1 ? `<nav class="chips">${groups.map((g, i) => `<a href="#${anchor(i)}">${esc(g.route)} · ${g.items.length}</a>`).join("")}</nav>` : "";
+  const sections = groups
+    .map((g, i) => {
+      const sub = g.items.reduce((s, r) => s + r.totalCents, 0);
+      return `<h3 class="route" id="${anchor(i)}"><span>${esc(g.route)} (${g.items.length})</span><span>${esc(money(sub))}</span></h3><ul class="list">${g.items.map(item).join("")}</ul>`;
     })
     .join("");
-  return `<div class="card"><h2>Orders (${list.length})</h2>${items ? `<ul class="list">${items}</ul>` : `<p class="muted">Orders show up here as customers send them.</p>`}</div>`;
+  return `<div class="card"><h2>Orders by route (${list.length})</h2>${chips}${sections}</div>`;
+}
+
+function routesView(text: string, hasRules: boolean, open: Customer[], names: string[], errors: string[] = []) {
+  const err = errors.length ? `<div class="flash err">Check these lines:<br>${errors.map(esc).join("<br>")}</div>` : "";
+  const items = open
+    .map((c) => `<li><span><b>${esc(c.name ?? c.phone)}</b> <span class="muted">${esc(c.phone)}</span><br><span class="muted">${esc(c.addressNote ?? "no address")}</span></span>${routeSelect(`${BASE}/customers/${encodeURIComponent(c.phone)}/route`, names, null, `${BASE}/routes`)}</li>`)
+    .join("");
+  return `${tabs("routes")}${err}<form class="card" method="post" action="${BASE}/routes"><h2>Delivery routes</h2>
+<p class="muted">One route per line: the name, a colon, then the zip codes and towns it covers. New customers send their full address on WhatsApp and get the route from its zip (or town).</p>
+<textarea name="routes" rows="7" placeholder="North: 08817, 08820, Edison&#10;South: 08854, Piscataway">${esc(text)}</textarea>
+${hasRules ? "" : `<p class="muted">No zips or towns yet, so new customers pick their route from a list instead.</p>`}
+<button class="big" type="submit">Save routes</button></form>
+<div class="card"><h2>Customers with no route (${open.length})</h2>${items ? `<ul class="list">${items}</ul>` : `<p class="muted">Everyone has a route.</p>`}</div>`;
 }
 
 type CustomerRow = { customer: Customer; lastOrder: string | null; devices: number };
 
-function customersView(rows: CustomerRow[], report?: string) {
+function customersView(rows: CustomerRow[], names: string[], report?: string) {
   const items = rows
     .map(({ customer: c, lastOrder, devices }) => {
-      const where = [c.area, c.addressNote].filter(Boolean).join(" · ");
+      const where = c.addressNote ?? "";
       const forget = devices
         ? `<form method="post" action="${BASE}/customers/${encodeURIComponent(c.phone)}/forget" onsubmit="return confirm('Their phone will ask for their number again. Continue?')"><button class="link" type="submit">forget ${devices} device${devices === 1 ? "" : "s"}</button></form>`
         : "";
-      return `<li><span><b>${esc(c.name ?? "—")}</b> <span class="muted">${esc(c.phone)}</span>${where ? `<br><span class="muted">${esc(where)}</span>` : ""}${lastOrder ? `<br><span class="muted">last order ${esc(lastOrder)}</span>` : ""}</span><span>${forget}</span></li>`;
+      return `<li><span><b>${esc(c.name ?? "—")}</b> <span class="muted">${esc(c.phone)}</span>${where ? `<br><span class="muted">${esc(where)}</span>` : ""}${lastOrder ? `<br><span class="muted">last order ${esc(lastOrder)}</span>` : ""}${routeSelect(`${BASE}/customers/${encodeURIComponent(c.phone)}/route`, names, c.area, `${BASE}/customers`)}</span><span>${forget}</span></li>`;
     })
     .join("");
   return `${tabs("customers")}${report ?? ""}<div class="card"><h2>Customers (${rows.length})</h2>
@@ -215,18 +246,6 @@ function importReport(file: string, r: ImportReport) {
   return `<div class="flash">${esc(file)}: ${r.inserted} added, ${r.updated} updated.${bad}${areas}</div>`;
 }
 
-function connectCard(deps: Deps) {
-  const url = `${deps.cfg.publicUrl ?? ""}${formWebhookPath(deps)}`;
-  const script = `<script src="${deps.cfg.publicUrl ?? ""}/wf.js"></script>`;
-  return `<details class="card"><summary>Connect WhatsForm (one time)</summary>
-<p>One order form, used every day. It needs a <b>Text Input</b> question called <b>Your order</b> (required), plus name, phone and address.</p>
-<p>1. <b>Settings → Integrations → Custom Script</b>: paste this, so the form shows today's menu:</p>
-<p><code id="sc">${esc(script)}</code></p><div class="copyrow"><button type="button" class="ghost" data-copy="sc">Copy script</button></div>
-<p>2. <b>Settings → Integrations → Webhook</b>, method <b>POST</b>: paste this, so orders show up here:</p>
-<p><code id="wh">${esc(url)}</code></p><div class="copyrow"><button type="button" class="ghost" data-copy="wh">Copy URL</button></div>
-<p class="muted">The webhook link is private: don't share it.</p></details>`;
-}
-
 /** Embedded Signup: connects the kitchen's WhatsApp Business app number (coexistence). Shown only when signup is configured. */
 function signupCard(deps: Deps) {
   if (!signupEnabled(deps.cfg)) return "";
@@ -237,8 +256,8 @@ function signupCard(deps: Deps) {
 }
 
 /**
- * The owner's kitchen page. Today: menu first, then orders, sales, what to
- * make, and the WhatsForm steps. Products: everything she sells. Same sign-in
+ * The owner's kitchen page. Today: menu first, then sales, what to make, and
+ * orders by route. Dishes: everything she sells. Routes: zips/towns per route. Same sign-in
  * as the chat viewer (APP command link).
  */
 export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: (c: Context) => void) {
@@ -281,21 +300,19 @@ export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: 
 
     const list = await dayOrders(deps.db, m.id);
     const sales = list.reduce((s, r) => s + r.totalCents, 0);
-    const link = await orderLink(deps);
     const flagged = list.filter((r) => r.check.length).length;
     const warn = flagged
-      ? `<div class="card warnbox"><b>${flagged} order${flagged === 1 ? "" : "s"} need a look</b><p class="muted">See "check" on the orders below: a WhatsForm answer that didn't match the menu, or an order from a phone we haven't seen for that number (tap "it's them" if it's fine).</p></div>`
+      ? `<div class="card warnbox"><b>${flagged} order${flagged === 1 ? "" : "s"} need a look</b><p class="muted">See "check" on the orders below: an order the bot wasn't sure about, or an order-page order from a phone we haven't seen for that number (tap "it's them" if it's fine).</p></div>`
       : "";
     const body =
       tabs("today") +
       flashOf(c) +
       menuSummary(m, tz) +
-      formSteps(m, link, deps) +
+      broadcastCard(m, deps) +
       statsRow(list.length, sales) +
       warn +
       prepCard(m, list) +
-      ordersCard(list, tz) +
-      (deps.cfg.orderChannel === "whatsform" ? connectCard(deps) : "") +
+      ordersCard(list, tz, routeNames(await loadRoutes(deps.db, deps.cfg))) +
       signupCard(deps);
     return c.html(kpage("Today", body));
   });
@@ -312,7 +329,7 @@ export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: 
     const list = await activeProducts(deps.db);
     if (!list.length) return back(c, "Add your dishes first.", true, `${BASE}/products`);
     const [current] = await deps.db.select().from(menus).where(eq(menus.date, localDate(deps.now(), tz)));
-    return c.html(kpage("Today's menu", flashOf(c) + menuPicker(list, current ?? null)));
+    return c.html(kpage("Today's menu", flashOf(c) + menuPicker(list, current ?? null, current ? formatInTimeZone(current.cutoffAt, tz, "HH:mm") : deps.cfg.cutoffTime)));
   });
 
   app.get(`${BASE}/products`, async (c) => {
@@ -364,10 +381,10 @@ export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: 
     return back(c, p ? `Removed ${p.name}.` : "That dish doesn't exist any more.", !p, `${BASE}/products`);
   });
 
-  // Today's menu from ticked sizes. No cutoff in the page: WhatsForm takes orders, so it runs to end of day.
+  // Today's menu from ticked sizes, open for orders until the cutoff.
   app.post(`${BASE}/menu`, async (c) => {
     if (!guard(c, true)) return denied(c);
-    const { all } = await form(c);
+    const { all, one } = await form(c);
     const list = await activeProducts(deps.db);
     const chosen = new Set(all.s ?? []);
     const picks: MenuPick[] = list
@@ -375,25 +392,76 @@ export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: 
       .filter((p) => p.sizes.length);
     if (!picks.length) return back(c, "Tick at least one dish.", true, `${BASE}/menu`);
     const date = localDate(deps.now(), tz);
-    const cutoffAt = zonedInstant(date, "23:59", tz);
+    const hhmm = parseClock(one.cutoff ?? "") ?? deps.cfg.cutoffTime;
+    const cutoffAt = zonedInstant(date, hhmm, tz);
+    if (cutoffAt <= deps.now()) return back(c, `${formatClock(cutoffAt, tz)} has already passed: pick a later time.`, true, `${BASE}/menu`);
     const r = await upsertMenu(deps.db, { date, cutoffAt, items: menuItemsFromPicks(picks), cutoffWasDefault: false }, "active", deps.now());
     if ("blockedBy" in r) return back(c, blockedText(r), true, `${BASE}/menu`);
-    return back(c, "Menu saved ✓");
-  });
-
-  app.post(`${BASE}/link`, async (c) => {
-    if (!guard(c, true)) return denied(c);
-    const { one } = await form(c);
-    const url = (one.url ?? "").trim();
-    if (url && !/^https?:\/\/\S+$/.test(url)) return back(c, "That doesn't look like a link.", true);
-    await setFormLink(deps.db, url, deps.now());
-    return back(c, url ? "Link saved: it's in the broadcast message now." : "Link cleared.");
+    return back(c, `Menu saved ✓ Orders open until ${formatClock(cutoffAt, tz)}.`);
   });
 
   app.post(`${BASE}/o/:key/cancel`, async (c) => {
     if (!guard(c, true)) return denied(c);
     const ok = await cancelDayOrder(deps.db, c.req.param("key"), deps.now());
     return back(c, ok ? "Order removed." : "That order doesn't exist.", !ok);
+  });
+
+  // Route pickers: only back to our own pages.
+  const backTo = (v: string | undefined) => (v === `${BASE}/routes` || v === `${BASE}/customers` ? v : BASE);
+  const pickRoute = async (c: Context) => {
+    const { one } = await form(c);
+    const names = routeNames(await loadRoutes(deps.db, deps.cfg));
+    const route = names.find((n) => n === one.route) ?? null;
+    if (one.route && !route) return { error: "That route doesn't exist any more.", to: backTo(one.back) };
+    return { route, to: backTo(one.back) };
+  };
+
+  app.post(`${BASE}/o/:key/route`, async (c) => {
+    if (!guard(c, true)) return denied(c);
+    const p = await pickRoute(c);
+    if ("error" in p) return back(c, p.error!, true, p.to);
+    const id = orderIdOf(c.req.param("key"));
+    const phone = id === null ? null : ((await deps.db.select({ phone: orders.customerPhone }).from(orders).where(eq(orders.id, id)))[0]?.phone ?? null);
+    if (!phone) return back(c, "That order doesn't exist.", true, p.to);
+    await setCustomerRoute(deps.db, phone, p.route, deps.now());
+    return back(c, `Moved to ${p.route ?? NO_ROUTE}. Their next orders go there too.`, false, p.to);
+  });
+
+  app.post(`${BASE}/customers/:phone/route`, async (c) => {
+    if (!guard(c, true)) return denied(c);
+    const p = await pickRoute(c);
+    if ("error" in p) return back(c, p.error!, true, p.to);
+    const phone = c.req.param("phone");
+    const [cust] = await deps.db.select({ phone: customers.phone }).from(customers).where(eq(customers.phone, phone));
+    if (!cust) return back(c, "That customer doesn't exist.", true, p.to);
+    await setCustomerRoute(deps.db, phone, p.route, deps.now());
+    return back(c, `Route saved: ${p.route ?? NO_ROUTE}.`, false, p.to);
+  });
+
+  const noRoute = async (names: string[]) => {
+    const known = new Set(names.map((n) => n.toLowerCase()));
+    return (await deps.db.select().from(customers).orderBy(customers.name)).filter((c) => c.status === "active" && !known.has((c.area ?? "").trim().toLowerCase()));
+  };
+
+  app.get(`${BASE}/routes`, async (c) => {
+    if (!guard(c)) return denied(c);
+    const routes = await loadRoutes(deps.db, deps.cfg);
+    const names = routeNames(routes);
+    return c.html(kpage("Routes", flashOf(c) + routesView(formatRouteLines(routes), routesHaveRules(routes), await noRoute(names), names)));
+  });
+
+  app.post(`${BASE}/routes`, async (c) => {
+    if (!guard(c, true)) return denied(c);
+    const { one } = await form(c);
+    const text = (one.routes ?? "").slice(0, 5000);
+    const { routes, errors } = parseRouteLines(text);
+    const names = routeNames(routes);
+    if (errors.length || !routes.length) {
+      const current = await loadRoutes(deps.db, deps.cfg);
+      return c.html(kpage("Routes", routesView(text, routesHaveRules(current), await noRoute(routeNames(current)), routeNames(current), errors.length ? errors : ["Add at least one route."])), 400);
+    }
+    const filled = await saveRoutes(deps.db, routes, deps.now());
+    return back(c, `Saved ${names.length} route${names.length === 1 ? "" : "s"} ✓${filled ? ` ${filled} customer${filled === 1 ? "" : "s"} got a route from their address.` : ""}`, false, `${BASE}/routes`);
   });
 
   app.post(`${BASE}/o/:key/trust`, async (c) => {
@@ -427,7 +495,7 @@ export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: 
 
   app.get(`${BASE}/customers`, async (c) => {
     if (!guard(c)) return denied(c);
-    return c.html(kpage("Customers", flashOf(c) + customersView(await customerRows())));
+    return c.html(kpage("Customers", flashOf(c) + customersView(await customerRows(), routeNames(await loadRoutes(deps.db, deps.cfg)))));
   });
 
   app.post(`${BASE}/customers/import`, async (c) => {
@@ -442,7 +510,7 @@ export function registerKitchen(app: Hono, deps: Deps, viewer: Viewer, noStore: 
     const { rows, report } = isVcf ? parseContactsVcf(text) : parseCustomersCsv(text, deps.cfg.areas);
     if (!rows.length) return back(c, "No phone numbers found in that file.", true, `${BASE}/customers`);
     await importCustomers(deps.db, rows, report, deps.now());
-    return c.html(kpage("Customers", customersView(await customerRows(), importReport(file.name, report))));
+    return c.html(kpage("Customers", customersView(await customerRows(), routeNames(await loadRoutes(deps.db, deps.cfg)), importReport(file.name, report))));
   });
 
   app.post(`${BASE}/customers/:phone/forget`, async (c) => {

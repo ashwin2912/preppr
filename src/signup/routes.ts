@@ -8,6 +8,8 @@ import { signViewerToken, verifyViewerToken } from "../admin/auth";
 import { errFields, log } from "../lib/log";
 import { seal, unseal } from "../lib/sealed";
 import { sendText } from "../wa/send";
+import { signupInfoHtml } from "./home";
+import { staticPageHeaders } from "./privacy";
 
 /** Signup links use their own key, so a CHATS link can't open signup and vice versa. */
 const signupSecret = (adminSecret: string) => `${adminSecret}:signup`;
@@ -191,8 +193,12 @@ function denyPage() {
 /** `/signup` (Embedded Signup page, signed link from the kitchen page's Connect WhatsApp card) and `/signup/complete`. */
 export function registerSignup(app: Hono, deps: Deps) {
   app.get("/signup", (c) => {
-    if (!signupEnabled(deps.cfg)) return c.text("not found", 404);
     const t = c.req.query("t");
+    if (!t) {
+      staticPageHeaders(c);
+      return c.html(signupInfoHtml(deps.cfg.privacyOperator, deps.cfg.privacyEmail));
+    }
+    if (!signupEnabled(deps.cfg)) return c.text("not found", 404);
     if (!verifySignupToken(deps.cfg.adminSecret!, t, deps.now())) return c.html(denyPage(), 401);
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");

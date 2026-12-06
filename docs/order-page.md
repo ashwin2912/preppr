@@ -1,6 +1,6 @@
-# Order page (`/order`): our own replacement for WhatsForm
+# Order page (`/order`)
 
-Customers order on a page the app serves. Orders go straight into our database, priced in code. Returning customers don't retype their details. There is no "tap Send in WhatsApp" step. WhatsForm keeps working alongside it until switch-over (`ORDER_CHANNEL`).
+Customers order on a page the app serves. Orders go straight into our database, priced in code. Returning customers don't retype their details. There is no "tap Send in WhatsApp" step. Off today: customers order in chat (`ORDER_CHANNEL=bot`).
 
 Code: `src/flows/orderPage.ts` (routes, page), `src/domain/orderPage.ts` (masking, form fields, tokens), `src/flows/dayOrders.ts` (owner views over both sources). Tests: `test/orderPage.test.ts`.
 
@@ -28,13 +28,13 @@ Saved name and address are never changed from an untrusted browser.
 ## The owner's side
 
 - **Ping per order**: one WhatsApp line to each owner number for every new, changed or cancelled order ("🧾 New order: Priya (Heights) · 2× Dal 8oz, 4× Roti — $16.00 · 📍 address · 📝 note"). It goes through `send()`, so it only goes out while the owner's 24 h window is open, and a resubmit with no change sends nothing.
-- **Kitchen page, Today**: orders from the page, WhatsForm and chat in one list, each labelled. Flagged ones show "check: new device" and **it's them ✓**. **remove** works for all sources. The order page link + copy button replace the WhatsForm cards when `ORDER_CHANNEL=page`.
+- **Kitchen page, Today**: orders from the page and chat in one list, each labelled. Flagged ones show "check: new device" and **it's them ✓**. **remove** works for all sources. The order page link + copy button show when `ORDER_CHANNEL=page`.
 - **Kitchen page, Customers**: everyone saved, last order date, and **forget N devices** (that phone asks for the number again). **Import** a `.vcf` or `.csv` (≤1 MB; same parser as `pnpm import:customers`). A `.vcf` brings in every contact on it. Existing details are never blanked.
 - `/how`, `/what`, `/orders`, `/message` read both sources. `/message` and Publish put the `/order` link in the broadcast.
 
 ## Menu edits after orders
 
-Menu item ids are positional, so rebuilding a menu used to shift them under existing orders. A save from the kitchen page now carries ids over (same product+size, or same name). It is allowed after orders exist **as long as every ordered dish stays at its price**; adding dishes is fine. A WhatsApp menu edit (which goes back to a draft) is still refused once there are orders. WhatsForm responses count as orders here too.
+Menu item ids are positional, so rebuilding a menu used to shift them under existing orders. A save from the kitchen page now carries ids over (same product+size, or same name). It is allowed after orders exist **as long as every ordered dish stays at its price**; adding dishes is fine. A WhatsApp menu edit (which goes back to a draft) is still refused once there are orders.
 
 ## Security
 
@@ -54,9 +54,6 @@ Menu item ids are positional, so rebuilding a menu used to shift them under exis
 - Menus saved on the kitchen page run to 23:59: no cutoff is shown and the page closes at midnight. Set a real one on WhatsApp (*cutoff 11*).
 - The page shows the earliest open menu only; tomorrow's appears after today's cutoff.
 
-## Switch-over from WhatsForm
+## Switching it on
 
-1. Deploy (migration `0010` adds `customer_devices` and the `orders` columns `source`, `note`, `address`, `flag_reason`). `/order` works in any channel, so test it first: publish a menu, order from a phone, check the kitchen page and `/orders`.
-2. Optionally import customers on the kitchen page (Customers → Import).
-3. Set `ORDER_CHANNEL=page` in `.env.assistant`, `sh scripts/railway-push-env.sh`, `railway up`. Publish and `/message` now carry the `/order` link.
-4. Keep the WhatsForm webhook connected for a few days: late form orders still show up.
+Built and tested with fakes; off today (customers order in chat). To use it: `ORDER_CHANNEL=page`, push env, `railway up`, then place a test order from a real phone. Publish and `/message` then carry the `/order` link.

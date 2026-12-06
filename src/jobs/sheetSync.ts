@@ -10,6 +10,7 @@ import type { Deps } from "../flows/router";
 import { errFields, log } from "../lib/log";
 import { formatClock, formatDay } from "../lib/time";
 import type { Cell } from "../sheets/client";
+import { routedCfg } from "../flows/routes";
 
 const MARKER = "sheet_sync_at";
 /** Re-include rows changed slightly before the marker, in case a write committed late. */
@@ -41,7 +42,8 @@ async function setMarker(db: Q, at: Date, now: Date) {
 }
 
 export async function ordersTab(deps: Deps, menu: Menu): Promise<Cell[][]> {
-  const { cfg } = deps;
+  // Rows sort by the owner's saved routes (Routes tab), not just AREAS.
+  const cfg = await routedCfg(deps.db, deps.cfg);
   const { rows } = await loadSummaryData(deps.db, menu, cfg.tz);
   const owed = new Map((await allBalances(deps.db)).map((b) => [b.phone, b.owedCents]));
   const areaIdx = (a: string | null) => {

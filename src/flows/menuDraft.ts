@@ -1,7 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { Ctx } from "../ctx";
 import type { Q } from "../db/client";
-import { formResponses, menus, orders, type Menu } from "../db/schema";
+import { menus, orders, type Menu } from "../db/schema";
 import { keepItemIds } from "../domain/products";
 import { formatMenuPreview, type BuiltMenu } from "../domain/menu";
 import { kvSet } from "../db/kv";
@@ -10,7 +10,7 @@ import { send, sendText } from "../wa/send";
 
 /**
  * Store a menu for its date with the given status. A published menu that
- * already has orders (chat/page orders or WhatsForm responses) is only changed
+ * already has orders is only changed
  * by a direct save ("active", kitchen page) that keeps every ordered dish at its
  * price: ids are carried over so stored order lines still point at the right
  * dish. A draft would hide the menu until Publish, so drafts are refused.
@@ -43,10 +43,7 @@ export async function upsertMenu(
 
 /** How many live orders a menu has, and which item ids they use. */
 async function orderedLines(db: Q, menuId: number) {
-  const rows = [
-    ...(await db.select({ lines: orders.lines }).from(orders).where(and(eq(orders.menuId, menuId), ne(orders.status, "cancelled")))),
-    ...(await db.select({ lines: formResponses.lines }).from(formResponses).where(and(eq(formResponses.menuId, menuId), eq(formResponses.status, "active")))),
-  ];
+  const rows = await db.select({ lines: orders.lines }).from(orders).where(and(eq(orders.menuId, menuId), ne(orders.status, "cancelled")));
   return { count: rows.length, ids: new Set(rows.flatMap((r) => r.lines.map((l) => l.item_id))) };
 }
 

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customerDevices, customers, formResponses, menus, orders } from "../src/db/schema";
+import { customerDevices, customers, menus, orders } from "../src/db/schema";
 import { linesFromForm, maskAddress, maskName } from "../src/domain/orderPage";
 import { keepItemIds } from "../src/domain/products";
 import { upsertMenu } from "../src/flows/menuDraft";
@@ -297,29 +297,17 @@ describe("order page", () => {
     expect(c).toMatchObject({ name: "Meena", area: "Heights", addressNote: "3 Pine St" });
   });
 
-  it("owner views and the broadcast include page and WhatsForm orders", async () => {
-    const { h, menu, dal, roti, rice } = await setup();
+  it("owner views and the broadcast include page orders", async () => {
+    const { h, dal, roti } = await setup();
     await firstOrder(h, dal, roti);
-    await h.db.insert(formResponses).values({
-      responseKey: "wf-1",
-      menuId: menu.id,
-      customerPhone: null,
-      name: "Form Fan",
-      lines: [{ item_id: rice, name: "Jeera Rice", qty: 1, unit_cents: 400, note: null }],
-      totalCents: 400,
-      raw: {},
-    });
     const out = h.texts(await h.say(OWNER, "/orders"));
     expect(out).toContain("Priya Sharma");
-    expect(out).toContain("Form Fan");
-    expect(out).toContain("Total: $20.00");
+    expect(out).toContain("Total: $16.00");
     expect(h.texts(await h.say(OWNER, "/what"))).toContain("Dal Makhani");
     expect(h.texts(await h.say(OWNER, "/message"))).toContain("https://preppr.test/order");
 
     const kitchen = await (await get(h, "/admin/kitchen", await login(h))).text();
     expect(kitchen).toContain("order page");
-    expect(kitchen).toContain("WhatsForm");
-    expect(kitchen).not.toContain("Connect WhatsForm");
     expect(kitchen).toContain("https://preppr.test/order");
   });
 

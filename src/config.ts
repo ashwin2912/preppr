@@ -32,7 +32,7 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === "1" || v === "true"),
-  ORDER_CHANNEL: z.enum(["bot", "whatsform", "page"]).default("bot"),
+  ORDER_CHANNEL: z.enum(["bot", "page"]).default("bot"),
   MENU_TEMPLATE: z.string().default("daily_order_open"),
   MENU_TEMPLATE_LANG: z.string().default("en_US"),
   WA_DRY_RUN: z
@@ -67,6 +67,11 @@ const EnvSchema = z.object({
   ES_GRAPH_VERSION: z.string().default("v27.0"),
   PRIVACY_EMAIL: z.string().optional(),
   PRIVACY_OPERATOR: z.string().default("Preppr"),
+  SHOPIFY_SHOP: z.string().default(""),
+  SHOPIFY_WEBHOOK_SECRET: z.string().default(""),
+  STORE_NAME: z.string().default(""),
+  STORE_NUMBERS: z.string().default(""),
+  STORE_TEMPLATE: z.string().default(""),
 });
 
 export type Config = {
@@ -96,12 +101,10 @@ export type Config = {
   /** Only owners get answers; everyone else is recorded and ignored (menu assistant on a test number). */
   ownerOnly: boolean;
   /**
-   * Where customers order. bot: they message this number. whatsform: they fill in a
-   * WhatsForm form, so publishing gives the owner form lines and a broadcast with the form link,
-   * and the cutoff sends no order summary. page: our own /order page (docs/order-page.md);
-   * same owner side as whatsform, with the order page link in the broadcast.
+   * Where customers order. bot: they message this number. page: our own /order page
+   * (docs/order-page.md), with its link in the broadcast.
    */
-  orderChannel: "bot" | "whatsform" | "page";
+  orderChannel: "bot" | "page";
   /** Utility template sent when a customer's 24 h window is closed (coexistence menu push). */
   menuTemplate: string;
   menuTemplateLang: string;
@@ -159,7 +162,34 @@ export type Config = {
   esAppSecret?: string;
   /** Graph version for the signup page's SDK and the code exchange (production sends keep WA_GRAPH_VERSION). */
   esGraphVersion: string;
+  /** New-order alerts for one Shopify store (docs/shopify-alerts.md); unset = off. */
+  shopify?: {
+    /** "acme.myshopify.com" */
+    domain: string;
+    secret: string;
+    name: string;
+    /** E.164 */
+    numbers: string[];
+    /** Approved utility template for a closed 24 h window; unset = no template sends. */
+    template?: string;
+  };
 };
+
+/** All four required SHOPIFY_* / STORE_* values, or none (alerts off). */
+function shopifyConfig(e: z.infer<typeof EnvSchema>, bot: string): Config["shopify"] {
+  const domain = e.SHOPIFY_SHOP.trim().toLowerCase();
+  const required = [domain, e.SHOPIFY_WEBHOOK_SECRET, e.STORE_NAME, e.STORE_NUMBERS];
+  if (required.every((v) => !v)) return undefined;
+  if (required.some((v) => !v)) throw new Error("Shopify alerts need SHOPIFY_SHOP, SHOPIFY_WEBHOOK_SECRET, STORE_NAME and STORE_NUMBERS");
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) throw new Error("SHOPIFY_SHOP must look like name.myshopify.com");
+  const numbers = csv(e.STORE_NUMBERS).map((n) => {
+    const p = normalizePhone(n);
+    if (!p || p === bot) throw new Error(`Invalid STORE_NUMBERS entry: ${n}`);
+    return p;
+  });
+  if (!numbers.length) throw new Error("STORE_NUMBERS must list at least one phone");
+  return { domain, secret: e.SHOPIFY_WEBHOOK_SECRET, name: e.STORE_NAME, numbers: [...new Set(numbers)], template: e.STORE_TEMPLATE || undefined };
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const e = EnvSchema.parse(env);
@@ -235,5 +265,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     esConfigId: e.ES_CONFIG_ID || undefined,
     esAppSecret: e.ES_APP_SECRET || undefined,
     esGraphVersion: e.ES_GRAPH_VERSION,
+    shopify: shopifyConfig(e, bot),
   };
 }

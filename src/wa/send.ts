@@ -19,8 +19,9 @@ export async function lastInboundAt(db: Q, phone: string): Promise<Date | null> 
   return row?.at ?? null;
 }
 
-/** Owner and operator numbers: always get messages, whatever the mode. */
-export const isStaff = (ctx: Ctx, phone: string) => ctx.cfg.ownerNumbers.includes(phone) || ctx.cfg.operatorNumbers.includes(phone);
+/** Owner, operator and Shopify store numbers: always get messages, whatever the mode. Grants no commands. */
+export const isStaff = (ctx: Ctx, phone: string) =>
+  ctx.cfg.ownerNumbers.includes(phone) || ctx.cfg.operatorNumbers.includes(phone) || !!ctx.cfg.shopify?.numbers.includes(phone);
 
 export const BOT_OFF_KEY = "bot:off";
 

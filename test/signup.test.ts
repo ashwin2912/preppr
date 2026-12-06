@@ -8,7 +8,7 @@ import { sign } from "../src/wa/signature";
 import { harness, OWNER } from "./helpers";
 
 type H = Awaited<ReturnType<typeof harness>>;
-const FORM = { ORDER_CHANNEL: "whatsform", OWNER_ONLY: "1" };
+const FORM = { ORDER_CHANNEL: "page", OWNER_ONLY: "1" };
 const ES = { ...FORM, META_APP_ID: "111", ES_CONFIG_ID: "222", ES_APP_SECRET: "es-secret" };
 
 async function login(h: H) {
@@ -149,6 +149,36 @@ describe("Embedded Signup", () => {
     const res = await complete(h, { t, code: "c", waba_id: "333", phone_number_id: "444" });
     expect(res.status).toBe(502);
     expect(await h.db.select().from(kv).where(eq(kv.key, "signup:444"))).toHaveLength(0);
+  });
+});
+
+describe("public pages", () => {
+  const env = { ...FORM, PRIVACY_EMAIL: "privacy@example.com", PRIVACY_OPERATOR: "Example Inc." };
+
+  it("home page is public, script-free, names the operator and links privacy and deletion", async () => {
+    const h = await harness({ env });
+    const res = await h.app.request("/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const html = await res.text();
+    expect(html).toContain("Example Inc.");
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain('href="/data-deletion"');
+    expect(html).toContain("mailto:privacy@example.com");
+    expect(html).not.toContain("<script");
+  });
+
+  it("/signup without a link explains where it comes from, whether signup is on or off", async () => {
+    for (const e of [env, { ...env, ...ES }]) {
+      const h = await harness({ env: e });
+      const res = await h.app.request("/signup");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+      const html = await res.text();
+      expect(html).toContain("Connect WhatsApp");
+      expect(html).not.toContain("<script");
+      expect(html).not.toContain("connect.facebook.net");
+    }
   });
 });
 

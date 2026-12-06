@@ -78,6 +78,13 @@
       "when": 1794491908855,
       "tag": "0010_wandering_felicia_hardy",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795978280822,
+      "tag": "0011_brief_king_cobra",
+      "breakpoints": true
     }
   ]
 }

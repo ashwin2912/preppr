@@ -13,7 +13,7 @@ import { normalizePhone } from "../lib/phone";
 import { rateLimiter } from "../lib/rateLimit";
 import { formatDay, localDate } from "../lib/time";
 import { send } from "../wa/send";
-import { orderableMenu, publicMenu, type PublicMenu } from "./formMenu";
+import { orderableMenu, publicMenu, type PublicMenu } from "./publicMenu";
 import type { Deps } from "./router";
 
 /**

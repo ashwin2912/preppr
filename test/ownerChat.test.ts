@@ -4,7 +4,7 @@ import { menus, products } from "../src/db/schema";
 import { runMenuNudge } from "../src/jobs/menuNudge";
 import { harness, OWNER } from "./helpers";
 
-const FORM = { ORDER_CHANNEL: "whatsform", OWNER_ONLY: "1" };
+const FORM = { ORDER_CHANNEL: "page", OWNER_ONLY: "1" };
 const DAY = 24 * 60 * 60 * 1000;
 
 type H = Awaited<ReturnType<typeof harness>>;
@@ -72,7 +72,7 @@ describe("owner manages dishes by plain chat", () => {
 });
 
 describe("owner sets the daily menu by plain chat", () => {
-  it("today's menu from names, without the model; Publish gives the form kit", async () => {
+  it("today's menu from names, without the model; Publish gives the broadcast", async () => {
     const h = await withDishes();
     const preview = await h.say(OWNER, "today dal, roti");
     expect(h.texts(preview)).toContain("Dal Makhani 8oz — $6.00");

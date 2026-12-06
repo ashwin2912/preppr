@@ -4,6 +4,7 @@ import type { Ctx } from "../ctx";
 import { normalizePhone } from "../lib/phone";
 import { sendText } from "../wa/send";
 import { matchArea } from "./onboarding";
+import { routedCfg } from "./routes";
 
 /** "<number> <rest…>" → [E.164, rest] */
 function splitTarget(arg: string): [string | null, string] {
@@ -35,11 +36,12 @@ const USAGE: Record<Field, string> = {
 /** NAME / AREA / NOTE <number> <value>: fill in a customer's details. */
 export async function cmdSetField(ctx: Ctx, owner: string, arg: string, field: Field) {
   const [phone, raw] = splitTarget(arg);
-  if (!phone || !raw) return sendText(ctx, owner, field === "area" ? `${USAGE.area}. Areas: ${ctx.cfg.areas.join(", ")}` : USAGE[field]);
+  const areas = field === "area" ? (await routedCfg(ctx.db, ctx.cfg)).areas : [];
+  if (!phone || !raw) return sendText(ctx, owner, field === "area" ? `${USAGE.area}. Routes: ${areas.join(", ")}` : USAGE[field]);
   let value = raw.slice(0, field === "addressNote" ? 300 : 60);
   if (field === "area") {
-    const area = matchArea(raw, ctx.cfg.areas);
-    if (!area) return sendText(ctx, owner, `"${raw}" isn't one of the areas: ${ctx.cfg.areas.join(", ")}`);
+    const area = matchArea(raw, areas);
+    if (!area) return sendText(ctx, owner, `"${raw}" isn't one of the routes: ${areas.join(", ")}`);
     value = area;
   }
   const res = await ctx.db

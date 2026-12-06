@@ -2,7 +2,7 @@
 
 Why: Meta only lets a business onboard an existing WhatsApp Business app number (coexistence) through **Embedded Signup**, run by a Tech Provider or a Solution Partner (BSP). Becoming a Tech Provider ourselves means direct Cloud API, no per-number fee, and the same path self-serve signup needs later (`deployment-plan.md` §5.2). The alternative is 360dialog's hosted signup (`360dialog.md`), which is already built and works today, for a monthly fee per number.
 
-Status (2026-11-14): code for step 7 built and tested with fakes (see below); dashboard steps (1, 3, 5, 6) not started, the user does them next; verification later. Steps below are from Meta's pages read on 2026-11-14 (sources at the end). Meta's dashboards move often; if a menu item has moved, follow the current page.
+Status (2026-11-18): business verification approved; App Review draft in progress, waiting on API test calls (see "Progress" and "Where we are now" at the end of this file). Steps below are from Meta's pages read on 2026-11-14 (sources at the end). Meta's dashboards move often; if a menu item has moved, follow the current page.
 
 ## Instructions for the Claude Code session doing this
 
@@ -94,13 +94,54 @@ Checklist in `coexistence-setup.md` "Before onboarding" / "Onboarding day". Key 
 - [x] Open decisions answered (2026-11-16): (a) new portfolio + new app; `/privacy` built in this app (`src/signup/privacy.ts`, `/data-deletion` redirects to its deletion section; set `PRIVACY_EMAIL`); domain `preppr-production.up.railway.app`; user enters legal entity + website on the verification form.
 - [x] 1. App created, Tech Provider onboarding page open (by 2026-11-18)
 - [x] 2. Business verification approved (2026-11-18)
-- [ ] 3. App settings complete
-- [ ] 4. App Review submitted / approved
-- [ ] 5. Embedded Signup configuration created
-- [ ] 6. Webhooks subscribed
+- [x] 3. App settings complete (2026-11-18): icon `docs/assets/preppr-icon-1024.png`, privacy + deletion URLs (Railway domain for now), category, contact `hello@vybd.ai`. Meta's "ineligible for submission" banner gone.
+- [ ] 4. App Review submitted / approved. Draft: Verification ✓, App settings ✓; Allowed usage descriptions written for both permissions (2026-11-18); still missing per permission: video, **API test call (0 of 1)**, agree checkbox. Data handling and Reviewer instructions: see "Where we are now".
+- [x] 5. Embedded Signup configuration created (config id = `ES_CONFIG_ID`); Login for Business toggles on; redirect URI + allowed domain list both Railway and `preppr.vybd.ai` (2026-11-18).
+- [ ] 6. Webhooks subscribed (not checked yet on the new app). `ES_APP_SECRET` still empty in `.env.assistant`.
 - [x] 7a. Signup page built, tested with fakes (2026-11-14)
 - [ ] 7b. Signup page tested for real by an app tester (needs steps 1, 5, 6, deploy, and a test WhatsApp Business app number, not the kitchen's)
 - [ ] 8. Kitchen onboarded
+
+### Where we are now (update as things move)
+
+Meta app **Preppr**, id `1527749205839302`, portfolio of StableCoupons Inc. (business id `1472976701368384`). App Review draft: Review → App Review (submission `1527749875839235`).
+
+| Item | State | Who |
+|---|---|---|
+| Domain `preppr.vybd.ai` | live 2026-11-24 (`/healthz` `/privacy` 200, `/data-deletion` 302) | done |
+| After DNS works | App settings swapped 2026-11-24: app domain `preppr.vybd.ai` added (Railway kept), privacy `https://preppr.vybd.ai/privacy`, deletion `https://preppr.vybd.ai/data-deletion`, **Website platform** site URL `https://preppr.vybd.ai/` (Reviewer instructions need a platform). `PUBLIC_URL=https://preppr.vybd.ai` set in Railway (2026-11-25); URLs swapped in `CLAUDE.md`, `docs/README.md`, `docs/current-system.md`, `docs/owner-assistant.md` (2026-11-26) | done |
+| Home page `/` + `/signup` info page | live 2026-11-26 (`/` and `/signup` without `?t=` return 200) | done |
+| Database moved to new Neon project | 2026-11-25 deploy failed: old Neon project `preppr` over Free compute quota (code 53000), site down. 2026-11-26: Railway `DATABASE_URL` = new project `vybd` (`weathered-grass-18825116`, branch `production`, direct URL); `/readyz` db ok, `/privacy` 200. Old data not copied | done |
+| `/privacy` | live, names StableCoupons Inc. (`PRIVACY_OPERATOR`), contact `hello@vybd.ai` | done |
+| Video 1 + messaging API call | recorded 2026-11-23 (API Setup send → arrives on phone; that send is the `whatsapp_business_messaging` test call) | done |
+| Video 2 | recorded 2026-11-23: `daily_order_open` created in WhatsApp Manager on the test WABA. Meta's "Category does not match" dialog recommended Marketing; submitted as Marketing. Fine for App Review (test account only), but see the template note below | done |
+| Management API call | done (GET `<test WABA id>/message_templates` in Graph API Explorer) | done |
+| API calls registered | both green in Allowed usage (checked 2026-11-24) | done |
+| Upload videos + tick agree boxes | each permission's "Get started" dialog in Allowed usage; also `public_profile` (agree box only, added by Meta to the draft) | user |
+| Data handling | filled (processors Sentry, Groq, Neon, Railway; StableCoupons Inc., USA; national security "No"; "None of the above"); green 2026-11-24 | done (user re-read) |
+| Reviewer instructions | filled 2026-11-24 (text below, adjusted: video 2 = WhatsApp Manager; Facebook Login = Yes, for Embedded Signup only). Shows "Needs your review" until Allowed usage is complete | done |
+| Submit | final "Submit for review" | user |
+| `ES_APP_SECRET` | in Railway, pushed 2026-11-25 | done |
+| Webhooks on new app | `/webhooks/whatsapp`, same verify token, fields `messages`, `account_update`, `history`, `smb_app_state_sync`, `smb_message_echoes` (unblocked: `ES_APP_SECRET` set) | Claude |
+
+#### Template category (open, not blocking App Review)
+
+2026-11-23: WhatsApp Manager flagged the `daily_order_open` wording ("ordering ... is open ... see today's menu") as Marketing, not Utility. Utility must be about an existing order or account. Marketing templates are blocked to US numbers, so the menu push outside the 24 h window won't reach US customers as worded. Before onboarding the kitchen: try account-style wording (customer opted in to daily order reminders, no "menu"), or accept in-window menu only + the WhatsApp Status fallback (`coexistence-setup.md`).
+
+#### Data handling: draft answers (user confirms; these are legal attestations)
+
+The form must be complete before "Next" opens Reviewer instructions.
+
+1. **Data processors with access to Platform Data?** Yes. Railway (app hosting), Neon (Postgres database), Groq (language model that reads customer order messages to understand them). Add Sentry or Google if `SENTRY_DSN` / `SHEET_ID` get set later; Sentry never receives message text.
+2. **Responsible entity:** StableCoupons Inc. **Country:** the country StableCoupons is registered in (the same as on business verification).
+3. **National security requests in the past 12 months?** "No", if true.
+4. **Policies for requests from public authorities:** tick only what StableCoupons actually does. "None of the above" is an acceptable answer and does not block approval on its own.
+
+#### Reviewer instructions: draft (Claude fills it once Data handling is done)
+
+> Preppr is a WhatsApp ordering assistant for small home kitchens. There is no consumer login: kitchens connect their own WhatsApp Business number through Embedded Signup, and customers order by chatting with that number on WhatsApp.
+> The attached videos show the two permissions in use from this app: (1) whatsapp_business_messaging: a message sent from the app to a WhatsApp number and received on the phone; (2) whatsapp_business_management: creating the template daily_order_open in WhatsApp Manager on our test WABA.
+> After approval, a kitchen owner opens our signup page (https://preppr.vybd.ai/signup, reached from their kitchen page), completes Embedded Signup, and we subscribe our webhook to their WhatsApp Business Account. Privacy policy: https://preppr.vybd.ai/privacy. Contact: hello@vybd.ai.
 
 ## Sources
 - [Become a Tech Provider](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/get-started-for-tech-providers)

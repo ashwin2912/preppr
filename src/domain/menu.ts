@@ -83,15 +83,9 @@ export async function ownerMenu(db: Q, now: Date, tz: string): Promise<Menu | nu
   return latest ?? null;
 }
 
-/** "Dal – 8oz" for a catalog line, the plain name otherwise. */
-export const formLabel = (i: MenuItem) => {
-  if (!i.size) return i.name;
-  const product = i.name.endsWith(` ${i.size}`) ? i.name.slice(0, -i.size.length - 1) : i.name;
-  return `${product} – ${i.size}`;
-};
 
-/** Broadcast for the WhatsForm flow: dishes grouped with their sizes, cutoff (unless left out), and the form link (or [LINK]). */
-export function formatFormBroadcast(m: Pick<Menu, "date" | "cutoffAt" | "items">, cfg: Config, link: string | null, showCutoff = true): string {
+/** Broadcast with the order page link: dishes grouped with their sizes, cutoff (unless left out), and the link (or [LINK]). */
+export function formatLinkBroadcast(m: Pick<Menu, "date" | "cutoffAt" | "items">, cfg: Config, link: string | null, showCutoff = true): string {
   const groups = new Map<string, MenuItem[]>();
   for (const i of m.items) {
     const key = i.product_id !== undefined ? `p${i.product_id}` : i.id;

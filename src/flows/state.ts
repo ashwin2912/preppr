@@ -7,6 +7,7 @@ export type StateName =
   | "onboarding_name"
   | "onboarding_area"
   | "onboarding_address"
+  | "onboarding_full_address"
   | "awaiting_confirm"
   | "awaiting_clarification"
   | "awaiting_payment_details";

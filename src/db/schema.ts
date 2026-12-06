@@ -161,33 +161,6 @@ export const customerDevices = pgTable(
   (t) => [index("customer_devices_phone").on(t.customerPhone)],
 );
 
-/**
- * One WhatsForm submission (webhook on Submit). Separate from `orders`: a customer
- * can send several forms a day, and lines are matched from form question keys.
- */
-export const formResponses = pgTable(
-  "form_responses",
-  {
-    id: serial("id").primaryKey(),
-    /** WhatsForm's response number when sent, else a hash of the body: redeliveries dedupe. */
-    responseKey: text("response_key").notNull().unique(),
-    menuId: integer("menu_id").references(() => menus.id),
-    customerPhone: text("customer_phone").references(() => customers.phone),
-    name: text("name"),
-    area: text("area"),
-    address: text("address"),
-    note: text("note"),
-    lines: jsonb("lines_json").$type<OrderLine[]>().notNull(),
-    totalCents: integer("total_cents").notNull(),
-    /** Form fields that matched nothing (shown to the owner so the form can be fixed). */
-    unmatched: jsonb("unmatched").$type<string[]>().notNull().default([]),
-    raw: jsonb("raw").notNull(),
-    status: text("status", { enum: ["active", "cancelled"] }).notNull().default("active"),
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [index("form_responses_menu").on(t.menuId)],
-);
-
 export const messages = pgTable(
   "messages",
   {
@@ -317,7 +290,6 @@ export const kv = pgTable("kv", {
 export type Customer = typeof customers.$inferSelect;
 export type Menu = typeof menus.$inferSelect;
 export type Product = typeof products.$inferSelect;
-export type FormResponse = typeof formResponses.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type CustomerDevice = typeof customerDevices.$inferSelect;
 export type Payment = typeof payments.$inferSelect;

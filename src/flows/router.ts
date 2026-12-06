@@ -12,6 +12,7 @@ import { handleCustomer, sendMenu } from "./customer";
 import { asksToOrder, handleOnboarding, needsOnboarding } from "./onboarding";
 import { recordContacts, recordEchoes, recordHistory } from "./coexistence";
 import { handleOwner } from "./owner";
+import { handleStore } from "../shopify/orderAlert";
 import { pingHeld } from "./review";
 import { forwardToOwner } from "./handoff";
 import { getState, tagIntent } from "./state";
@@ -180,6 +181,11 @@ async function route(ctx: Ctx, msg: Incoming, profileName: string | null, firstA
   if (ctx.cfg.ownerNumbers.includes(msg.phone)) {
     await markRead();
     return handleOwner(ctx, msg);
+  }
+
+  if (ctx.cfg.shopify?.numbers.includes(msg.phone)) {
+    await markRead();
+    return handleStore(ctx, msg);
   }
 
   if (ctx.cfg.ownerOnly) {

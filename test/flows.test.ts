@@ -213,7 +213,7 @@ describe("owner customer commands", () => {
     expect(h.texts(await h.say(OWNER, `ADD ${BOB} Bob Kumar`))).toContain("Added Bob Kumar");
     expect(h.texts(await h.say(OWNER, `ADD ${BOB}`))).toContain("already a customer");
     expect(h.texts(await h.say(OWNER, `AREA ${BOB} newport`))).toContain("Area for Bob Kumar: Newport");
-    expect(h.texts(await h.say(OWNER, `AREA ${BOB} Hoboken`))).toContain("isn't one of the areas: Journal Square, Newport, Heights");
+    expect(h.texts(await h.say(OWNER, `AREA ${BOB} Hoboken`))).toContain("isn't one of the routes: Journal Square, Newport, Heights");
     await h.say(OWNER, `NOTE ${BOB} Blue door, ring twice`);
     expect(h.texts(await h.say(OWNER, `NAME ${CHARU} X`))).toContain("Use ADD first");
     expect((await h.db.select().from(customers).where(eq(customers.phone, BOB)))[0]).toMatchObject({

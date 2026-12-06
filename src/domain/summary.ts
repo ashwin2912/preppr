@@ -4,6 +4,7 @@ import type { Q } from "../db/client";
 import { customers, messages, orders, type Customer, type Menu, type Order } from "../db/schema";
 import { formatClock, formatDay, zonedInstant } from "../lib/time";
 import { money, shortLines } from "./order";
+import { groupByRoute } from "./routes";
 
 export type SummaryRow = { order: Order; customer: Customer };
 export type HandoffRow = { phone: string; name: string | null; body: string | null };
@@ -101,13 +102,12 @@ export function buildOrdersList(menu: Menu, rows: SummaryRow[], cfg: Config): st
   const active = rows.filter((r) => r.order.status !== "cancelled");
   if (!active.length) return `No orders yet for ${formatDay(menu.date, cfg.tz)}.`;
   const conf = active.filter((r) => r.order.status === "confirmed");
-  return (
-    `*Orders — ${formatDay(menu.date, cfg.tz)}* (${conf.length} confirmed, ${active.length - conf.length} unconfirmed)\n\n` +
-    active
-      .map(
-        (r) =>
-          `${r.order.status === "confirmed" ? "✅" : "⏳"} ${r.customer.name ?? r.customer.phone} (${r.customer.area ?? UNASSIGNED}): ${shortLines(r.order.lines)} — ${money(r.order.totalCents)}`,
-      )
-      .join("\n")
+  const groups = groupByRoute(active, (r) => r.customer.area, cfg.areas).map(
+    (g) =>
+      `*${g.route}* (${g.items.length})\n` +
+      g.items
+        .map((r) => `${r.order.status === "confirmed" ? "✅" : "⏳"} ${r.customer.name ?? r.customer.phone}: ${shortLines(r.order.lines)} — ${money(r.order.totalCents)}`)
+        .join("\n"),
   );
+  return `*Orders — ${formatDay(menu.date, cfg.tz)}* (${conf.length} confirmed, ${active.length - conf.length} unconfirmed)\n\n${groups.join("\n\n")}`;
 }

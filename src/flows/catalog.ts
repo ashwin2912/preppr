@@ -5,7 +5,7 @@ import type { Ctx } from "../ctx";
 import type { Q } from "../db/client";
 import { kvGet, kvSet } from "../db/kv";
 import { kv, menus, products, type Menu, type Product } from "../db/schema";
-import { formatFormBroadcast, ownerMenu } from "../domain/menu";
+import { formatBroadcast, formatLinkBroadcast, ownerMenu } from "../domain/menu";
 import {
   addPicks,
   cleanParsedProducts,
@@ -226,47 +226,20 @@ export async function cmdCatalogMenu(ctx: Ctx, phone: string, arg: string): Prom
   return true;
 }
 
-const FORM_LINK_KEY = "form_link";
-
-/** The order form's link. One permanent form: it shows whatever menu is published (src/flows/formMenu.ts). */
-export async function getFormLink(db: Ctx["db"]): Promise<string | null> {
-  return (await kvGet<string>(db, FORM_LINK_KEY)) || null;
+/** The order page link (ORDER_CHANNEL=page), else null: customers order by chat. */
+export function orderLink(ctx: Pick<Ctx, "cfg">): string | null {
+  return ctx.cfg.orderChannel === "page" && ctx.cfg.publicUrl ? `${ctx.cfg.publicUrl}/order` : null;
 }
 
-/** The link that goes in the broadcast: our order page (ORDER_CHANNEL=page), else the saved WhatsForm link. */
-export async function orderLink(ctx: Pick<Ctx, "db" | "cfg">): Promise<string | null> {
-  if (ctx.cfg.orderChannel === "page") return ctx.cfg.publicUrl ? `${ctx.cfg.publicUrl}/order` : null;
-  return getFormLink(ctx.db);
+/** The day's broadcast for her lists: a chat link to the bot, or the order page link. */
+export function broadcastText(m: Menu, cfg: Ctx["cfg"], showCutoff = true): string {
+  return cfg.orderChannel === "page" ? formatLinkBroadcast(m, cfg, orderLink({ cfg }), showCutoff) : formatBroadcast(m, cfg);
 }
 
-export const setFormLink = (db: Ctx["db"], url: string, now: Date) => kvSet(db, FORM_LINK_KEY, url, now);
-
-/** After Publish (WhatsForm flow): the order form already shows the new menu, so only the broadcast is left. */
-export async function sendFormKit(ctx: Ctx, phone: string, m: Menu) {
-  const link = await orderLink(ctx);
-  await sendText(
-    ctx,
-    phone,
-    link
-      ? "✅ Published. Your order form shows this menu now. Send this to your broadcast list 👇"
-      : "✅ Published. Here's your broadcast 👇 Send me your order form link once with /link <link> and I'll put it in every day.",
-  );
-  await sendText(ctx, phone, formatFormBroadcast(m, ctx.cfg, link));
-}
-
-/** LINK <url>: the order form's link, saved once and put into every broadcast. */
-export async function cmdLink(ctx: Ctx, phone: string, arg: string) {
-  const url = arg.match(/https?:\/\/\S+/)?.[0];
-  if (!url) return sendText(ctx, phone, "Send the form link like this: /link https://whatsform.com/abc123");
-  const today = localDate(ctx.now(), ctx.cfg.tz);
-  const m = await ownerMenu(ctx.db, ctx.now(), ctx.cfg.tz);
-  await setFormLink(ctx.db, url, ctx.now());
-  if (m && m.date >= today) {
-    await sendText(ctx, phone, "Link saved ✅ Here's the broadcast to send 👇");
-    await sendText(ctx, phone, formatFormBroadcast(m, ctx.cfg, url));
-    return;
-  }
-  await sendText(ctx, phone, "Link saved ✅ It goes into the broadcast when you publish today's menu.");
+/** After Publish with the order page: the page shows the new menu, so only the broadcast is left. */
+export async function sendPageKit(ctx: Ctx, phone: string, m: Menu) {
+  await sendText(ctx, phone, "✅ Published. Your order page shows this menu now. Send this to your broadcast list 👇");
+  await sendText(ctx, phone, broadcastText(m, ctx.cfg));
 }
 
 // ---- Menus by plain chat: "today dal, roti", "add samosa", "same as Monday", "cutoff 11" ----
@@ -408,7 +381,7 @@ export async function chatSetCutoff(ctx: Ctx, phone: string, day: string | null,
   if (cutoffAt <= ctx.now()) return sendText(ctx, phone, `${formatClock(cutoffAt, ctx.cfg.tz)} has already passed.`);
   if (m.status === "draft") return saveDraftMenu(ctx, phone, { date: m.date, cutoffAt, items: m.items, cutoffWasDefault: false });
   await ctx.db.update(menus).set({ cutoffAt, status: "active", summarySentAt: null }).where(eq(menus.id, m.id));
-  const tail = ctx.cfg.orderChannel !== "bot" ? " Send /message for the updated broadcast." : "";
+  const tail = " Send /message for the updated broadcast.";
   await sendText(ctx, phone, `Cutoff for ${formatDay(m.date, ctx.cfg.tz)} is now ${formatClock(cutoffAt, ctx.cfg.tz)} ✅${tail}`);
 }
 

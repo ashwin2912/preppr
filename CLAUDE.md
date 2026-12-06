@@ -45,11 +45,12 @@ Before committing: `pnpm typecheck && pnpm test && pnpm build`. The default `.en
 - `src/flows/onboarding.ts`: only for unknown numbers (`needsOnboarding = !customer`).
 - `src/jobs/cutoff.ts`, `watchdog.ts` (also no_inbound, send_failures, app_idle → `notifyOps` = Sentry + WhatsApp to `OPERATOR_NUMBERS`; `healthReport` for `/health`), `sheetSync.ts`; `src/ops/checks.ts` (`wa:check`); `src/sheets/client.ts` (Sheets REST + service-account JWT, no SDK).
 - `src/backup/*` + `scripts/backup-orders.ts`: Mac tool `preppr-orders` (docs/backup-orders.md). Reads WhatsApp Business chats from the owner's iPhone backup (decrypts with node:crypto, bplist parser, `sqlite.ts` = bun:sqlite or node:sqlite), feeds `src/domain/exportOrders.ts` (`OrderInput` → `extractFromInputs`, shared with chat exports), writes CSVs. Keep it free of db/flows imports so the Bun binary stays small. Installer: `deploy/mac/install.sh`.
-- `src/admin/*`: read-only chat viewer behind an HMAC link from the CHATS command; `src/admin/kitchen.ts` = owner's kitchen page at `/admin/kitchen` (dishes CRUD, publish a menu from ticked sizes, broadcast + permanent form link, Custom Script + webhook setup), link from the APP command (30-day token, same cookie). Tabs: Today (menu first, then orders/sales/what-to-make from `dayOrders`, broadcast), Products, and Customers (devices, .vcf/.csv import). Forms POST; Lax cookie + Sec-Fetch-Site/Origin check.
-- `src/flows/formMenu.ts` + `formScript.ts`: one permanent WhatsForm. Its Custom Script loads `/wf.js`, which reads `GET /public/menu.json` (`orderableMenu`: earliest active menu ≥ today before cutoff; no customer data, CORS *) and fills the form's "Your order" text question. Form link saved once (kv `form_link`, `/link`).
-- `src/flows/formOrders.ts` + `src/domain/formOrders.ts`: WhatsForm webhook `/webhooks/whatsform/<token>` → `form_responses` ("Your order" read by `parseOrderText`: script format, then strict `ruleInterpret`; legacy per-dish keys still matched; priced in code, customer upserted, unmatched flagged); `prepTotals` adds up unit sizes (oz/ml/g). Payload shape not yet seen for real.
-- `src/flows/orderPage.ts` + `src/domain/orderPage.ts`: customer order page `/order` (docs/order-page.md). One shared link; first order sets a random device cookie (`customer_devices`, sha256 only), later visits prefilled; a known number on a new browser sees masked details, its order is flagged and can't replace an existing one. Orders go into `orders` (`source = 'page'`), priced with `priceLines`; owner pinged per change via `send()`. `src/flows/dayOrders.ts`: owner views (kitchen page, `/how /what /orders`) over `orders` + `form_responses`. `ORDER_CHANNEL=page` puts the `/order` link in broadcasts. Shared POST checks in `src/admin/http.ts`, in-memory limits in `src/lib/rateLimit.ts`. Kitchen-page menu saves after orders keep item ids (`keepItemIds`) and refuse dropping/repricing ordered dishes.
+- `src/admin/*`: read-only chat viewer behind an HMAC link from the CHATS command; `src/admin/kitchen.ts` = owner's kitchen page at `/admin/kitchen` (dishes CRUD, publish a menu from ticked sizes + cutoff, broadcast to copy, orders by route), link from the APP command (30-day token, same cookie). Tabs: Today (menu first, then broadcast, sales, what-to-make, orders by route from `dayOrders`), Dishes, Routes, and Customers (route picker, devices, .vcf/.csv import). Forms POST; Lax cookie + Sec-Fetch-Site/Origin check.
+- `src/flows/orderPage.ts` + `src/domain/orderPage.ts`: customer order page `/order` (docs/order-page.md). One shared link; first order sets a random device cookie (`customer_devices`, sha256 only), later visits prefilled; a known number on a new browser sees masked details, its order is flagged and can't replace an existing one. Orders go into `orders` (`source = 'page'`), priced with `priceLines`; owner pinged per change via `send()`. `src/flows/dayOrders.ts`: owner views (kitchen page, `/how /what /orders /routes`) over `orders`. `src/flows/publicMenu.ts`: `orderableMenu` / `publicMenu` for the page; `src/domain/prep.ts`: `prepTotals` adds up unit sizes (oz/ml/g). `ORDER_CHANNEL=page` puts the `/order` link in broadcasts. Shared POST checks in `src/admin/http.ts`, in-memory limits in `src/lib/rateLimit.ts`. Kitchen-page menu saves after orders keep item ids (`keepItemIds`) and refuse dropping/repricing ordered dishes.
+- `src/domain/routes.ts` + `src/flows/routes.ts`: delivery routes (kv `routes`: name + zips + towns; falls back to `AREAS`). A customer's route is `customers.area`. With zips/towns set, onboarding asks the full address and `routeFor` picks the route (zip first, then town; unsure = no route); else the area picker. `routedCfg` gives summary/ORDERS/AREA the saved names. Kitchen page Routes tab + per-order route picker; `/routes`, `/route <name>` (driver list), `/route <number> <name>`. Test-day guide: `docs/kitchen-test-day.md`.
+- `src/signup/home.ts`: public home page `/` (Meta's Website platform URL); `/signup` without `?t=` shows an explanation page. `src/signup/privacy.ts`: `/privacy`, `/data-deletion`, `staticPageHeaders`.
 - `src/signup/routes.ts`: Embedded Signup (Tech Provider, docs/tech-provider.md). Kitchen page card → signed `/signup` link (own CSP for Meta's SDK) → `/signup/complete` (code exchange with `ES_APP_SECRET`, `subscribed_apps`, kv `signup:<id>` with the token sealed by `src/lib/sealed.ts`). Webhook HMAC accepts `WA_APP_SECRET` or `ES_APP_SECRET`. `pnpm wa:signup:env` writes the ids + token into an env file.
+- `src/shopify/`: new-order alerts for one Shopify store's staff (docs/shopify-alerts.md), off unless `SHOPIFY_*`/`STORE_*` are set. `POST /webhooks/shopify` (Shopify HMAC, store domain) → `alertOrder` → `send()`, else the `store_new_order` template. `STORE_NUMBERS` route to `handleStore` (STOP/START) after the owner check. Never store or log the order body.
 - `src/db/schema.ts`: Drizzle schema; migrations in `drizzle/` run at startup.
 
 ## Rules that matter
@@ -60,10 +61,92 @@ Before committing: `pnpm typecheck && pnpm test && pnpm build`. The default `.en
 - **Outbound sends are queued**; tests must `await h.drain()` before checking `h.wa.sent`.
 - **Handlers can run more than once** (retries, crash recovery): keep writes idempotent (upserts, unique keys, `onConflictDoNothing`), and send via `send()` so idempotency keys dedupe replies.
 - **Customer-supplied text is untrusted**: HTML-escape in `src/admin/routes.ts` (`esc`), write RAW to Sheets, never put message bodies into Sentry (`src/lib/sentry.ts` drops body/raw/text).
-- **The 24 h customer-service window** is enforced in `send()`. The only template is the coexistence menu push (`daily_order_open`, utility). Meta blocks marketing templates to US numbers, so never put dishes, prices or promotions in a template.
+- **The 24 h customer-service window** is enforced in `send()`. The templates are the coexistence menu push (`daily_order_open`) and the Shopify staff alert (`store_new_order`), both utility. Meta blocks marketing templates to US numbers, so never put dishes, prices or promotions in a template.
 - Schema changes: edit `src/db/schema.ts`, `pnpm db:generate`, commit the SQL and `drizzle/meta`. Don't hand-edit applied migrations.
 - Tests use the `harness()` in `test/helpers.ts` (PGlite, `DryRunWaClient`, `FakeLlm`, fake clock, worker concurrency 1). Use `vi.mock` for failure injection, as in `test/reliability.test.ts`.
 - Match the surrounding style: small modules, plain functions, short doc comments on exported functions, no classes except clients.
+
+## Plan: split into core + modules (written 2026-12-06, not started)
+
+Goal: one shared messaging system (`src/core/`) and separate modules (`src/modules/kitchen/`, `src/modules/shopify/`). A deployment turns modules on by settings. A new business type later = a new module folder, with no edits to core or the other modules. This is a move-and-wire refactor: **no behaviour change, no DB migration, no URL or env change for the running kitchen.**
+
+### Ground rules for the session doing it
+- First, ask the user to commit the uncommitted work on `main` (it's theirs). Then work on a branch, one commit per step below, each passing `pnpm typecheck && pnpm test && pnpm build`.
+- Use `git mv` so history follows files. Don't rewrite test assertions; only update imports and the harness.
+- Core never imports from `src/modules/`. Modules may import core, never each other. Step 1 adds a test that enforces this by scanning import lines.
+- Keep `pnpm simulate` output the same before and after: save it at the start (with the fake model) and diff it at the end.
+
+### Target layout
+```
+src/core/        app.ts, config.ts (core part), ctx.ts, index.ts
+  wa/            today's src/wa/* (provider, send, normalize, statuses, signature, types)
+  jobs/          worker.ts, queue.ts, watchdog core checks (no_inbound, send_failures, app_idle)
+  inbound/       router.ts: storeWebhook, applyEvents, handleInbound, route (module dispatch)
+  db/            client.ts, kv.ts, schema/core.ts (messages, raw_webhooks, inbox, outbox, wa_statuses, wa_contacts, kv, conversation_state)
+  lib/           log, phone, time, sealed, sentry, rateLimit, env
+  signup/        Embedded Signup, home, privacy (privacy text gets one section per module)
+  module.ts      the Module type + registry
+src/modules/kitchen/   flows/*, domain/*, admin/*, llm/*, jobs (cutoff, menuNudge, menuPush, sheetSync, watchdog menu checks), sheets/, schema.ts (customers, menus, products, orders, payments, customer_devices), config.ts, index.ts
+src/modules/shopify/   orderAlert.ts, routes.ts, config.ts, index.ts
+src/backup/            unchanged (separate Mac tool)
+```
+The drizzle config points at both schema files. The tables are the same, so `pnpm db:generate` must produce no new migration (check this).
+
+### The Module contract (`src/core/module.ts`)
+```ts
+export type Module = {
+  name: string;
+  /** Phones that may always receive messages (rollout gate, today's isStaff). */
+  staffPhones(cfg): string[];
+  /** Phones this module recognises by role (kitchen owner, store staff). Checked in module order. */
+  claims?(cfg, phone): boolean;
+  /** Handle a message from a claimed phone, or (fallback module only) from anyone else. */
+  handle?(ctx, msg, info): Promise<void>;
+  /** The one module that gets unclaimed senders (kitchen: onboarding/customer). At most one. */
+  fallback?: boolean;
+  routes?(app, deps): void;          // HTTP routes (kitchen page, /order, /webhooks/shopify, /jobs/cutoff)
+  periodic?(deps): Periodic[];       // timed jobs (menu nudge, sheet sync, kitchen watchdog checks)
+  templates?(cfg): TemplateDef[];    // for pnpm wa:templates:sync
+  onEcho?(deps, echo): Promise<void>; // coexistence: owner typed in the app (kitchen: pause bot for that customer)
+  inboundFailed?(ctx, row, error): Promise<void>;
+  privacy?: string;                  // HTML section for /privacy
+};
+```
+Routing (`core/inbound/router.ts`): store the message and apply the rate limit, then the first module whose `claims` is true handles it. Otherwise the fallback module handles it, or it's tagged `unclaimed` with no reply. The order is fixed: kitchen claims owners before shopify claims staff. That reproduces today's order (owner → store staff → ownerOnly → customer).
+
+### Steps (one commit each)
+1. **Safety net.** Save the `simulate` output. Add `test/boundaries.test.ts` (core ↛ modules, module ↛ module). It starts as a list of expected failures and goes green by the end.
+2. **Module contract + registry, no moves.** Add `module.ts`. Wrap today's code as `kitchenModule` and `shopifyModule` objects that call existing functions. `route()`, `isStaff`, `registerShopify`, worker periodic tasks and template sync all go through the registry.
+3. **Config split.** Core settings (WhatsApp, DB, Sentry, `PUBLIC_URL`, `ADMIN_SECRET`, `JOB_SECRET`, operators, `BOT_MODE`) stay in core. Each module parses its own settings and is on when they're present:
+   - kitchen: `OWNER_NUMBERS` + `AREAS`
+   - shopify: today's four settings
+
+   `OWNER_NUMBERS`/`AREAS` stop being required when the kitchen is off. Optional `MODULES=kitchen,shopify` forces a list; a listed module with missing settings fails at startup. Today's `.env.assistant` must load unchanged.
+4. **Untangle the shared files that read kitchen data:**
+   - `coexistence.ts`: the echo pause moves to the kitchen's `onEcho`; history and contacts stay core.
+   - `handoff.ts`, `review.ts` (REVIEW/BOT command text, held-reply ping): move to kitchen. `effectiveMode`/`replyAllowed` and the `bot:off` key stay core.
+   - `watchdog.ts`: core checks stay; menu/summary/payment checks move to kitchen `periodic`. `healthReport` gets a section per module.
+   - `inboundFailed`: the parser-down message moves to kitchen; core keeps the generic "something went wrong".
+   - Rate-limit exemption: kitchen owners only today. Keep that exact rule by having the kitchen module supply it.
+   - `ctx.llm`/`ctx.sheets`: leave in `Ctx` for now (optional), and mark them kitchen-only in the comment.
+5. **Move files** into the layout above with `git mv`, folder by folder (wa, jobs, db/schema, kitchen flows/domain/admin/llm, shopify). Fix imports only.
+6. **Tests and scripts.** `harness()` takes `modules` (default: kitchen, plus shopify when its env is passed). Scripts import from the new paths. `wa:templates:sync` reads `templates()` from enabled modules. `scripts/simulate.ts` stays kitchen.
+7. **Store-only deployment check.** A test with only shopify on (no `OWNER_NUMBERS`):
+   - boots
+   - no kitchen routes (`/admin/kitchen` 404)
+   - no kitchen timed jobs or "no menu" alarms
+   - unknown senders get no reply
+   - alerts work
+8. **Docs.** Rewrite "Architecture" here for the new layout. Add `docs/modules.md` (contract, how to add a module, checklist). Remove this plan section.
+
+### Done when
+- Suite, typecheck and build are green. The `simulate` output is identical. The boundary test passes.
+- `pnpm db:generate` makes no migration. The current `.env.assistant` boots with the same routes.
+- A shopify-only env boots with no kitchen behaviour.
+- Deploying it is a separate decision for the user (`railway up` after their OK).
+
+### Later (not in this split)
+Many businesses in one deployment: a `tenants` table, WhatsApp number → tenant, phone → role, settings and sealed secrets in the DB (`docs/platform-plan.md` M1–M4). The module contract above is written so that step only changes how `cfg` and the registry are built per tenant, not the modules.
 
 ## Docs
 
@@ -74,7 +157,7 @@ Before committing: `pnpm typecheck && pnpm test && pnpm build`. The default `.en
 - `docs/pilot-cloudflare.md`: pilot on one machine (laptop now, VPS later): `deploy/pilot/` has the Compose file (app + cloudflared) and the cutoff cron Worker.
 - `docs/deployment-plan.md`: how to deploy one kitchen, and how to productize for many.
 - `docs/production-readiness.md`: launch checklist and status.
-- `docs/owner-assistant.md`: owner-only menu assistant for the WhatsForm flow (commands, setup on a test number, smoke test). `docs/whatsform-interim.md`: the WhatsForm stopgap itself. `docs/order-page.md`: our own `/order` page that replaces it.
+- `docs/owner-assistant.md`: owner chat, commands, kitchen page, deployment and smoke test. `docs/kitchen-test-day.md`: test day with staff on the test number. `docs/order-page.md`: the `/order` page (built, off).
 - `docs/tech-provider.md`: becoming a Meta Tech Provider (verification, App Review, Embedded Signup), with instructions for a browser-driving session.
 - `docs/coexistence-setup.md`: bot on the owner's existing number (current plan for the first kitchen): behavior, menu template, onboarding, smoke test.
 - `docs/meta-setup.md`, `docs/google-sheet-setup.md`, `docs/monitoring.md` (alerts + runbook), `docs/owner-setup.md` (for the kitchen owner).
@@ -82,18 +165,19 @@ Before committing: `pnpm typecheck && pnpm test && pnpm build`. The default `.en
 
 ## Status (2026-11-14)
 
-**Running now** (deployed 2026-11-07, Railway `preppr-production.up.railway.app`, Neon `preppr`/`main`, Groq model): owner assistant + kitchen page on Meta's test number in the kitchen's portfolio. `OWNER_ONLY=1`, `ORDER_CHANNEL=whatsform`. Owner uses the kitchen page (`/app`) for dishes and the daily menu, `/how` `/what` `/orders` `/message` on WhatsApp; customers order through one permanent WhatsForm (`docs/whatsform-interim.md`), orders arrive by webhook into `form_responses` (payload shape not yet seen for real). Details: `docs/README.md`. Variables: `.env.assistant` → `sh scripts/railway-push-env.sh` → `railway up` (never `railway redeploy`).
+**Running now** (redeployed 2026-11-29, Railway `preppr.vybd.ai`, Neon `vybd`/`production` (`weathered-grass-18825116`, direct URL), Groq model): the full chat bot on Meta's test number. `OWNER_ONLY=0`, `ORDER_CHANNEL=bot`, `BOT_MODE=live`. Customers (≤5 verified test numbers) order in chat; onboarding asks the full address and picks the delivery route. Owner: plain chat for dishes/menu, `/how /what /orders /routes /route`, `CLOSE`; kitchen page (`/app`) for orders by route, dishes, routes. No cutoff cron (owner sends CLOSE). Sheet sync off until `GOOGLE_SERVICE_ACCOUNT_JSON` + `SHEET_ID`. WhatsForm removed 2026-11-29 (code + `form_responses`, migration 0011). Details: `docs/README.md`. Variables: `.env.assistant` → `sh scripts/railway-push-env.sh` → `railway up` (never `railway redeploy`).
 
 **Built, not deployed** (tested with fakes only):
-- Full bot: ordering flows, owner commands, payments/ledger, cutoff, watchdog, delivery statuses, Sheet sync, chat viewer, contact and chat-export import.
+- Sheet sync, payments/ledger, watchdog alerts: built, not configured or exercised live.
 - Coexistence on the owner's existing WhatsApp Business number (decided 2026-10-28; owner commands from a personal number). Not tried against a real coexistence number.
 - 360dialog provider (2026-11-05): not run against the sandbox. Echo and template sync can't be tested there. History for direct clients likely comes from the Hub (`pnpm wa:sync <file>`).
-- `/order` page (2026-11-12): replaces WhatsForm behind `ORDER_CHANNEL=page`; not tried on a real phone. Switch-over: `docs/order-page.md`.
+- `/order` page (2026-11-12): behind `ORDER_CHANNEL=page`; not tried on a real phone (`docs/order-page.md`).
 - Embedded Signup (2026-11-14): kitchen page card → `/signup`; needs the Tech Provider app (`docs/tech-provider.md`, Progress section).
+- Shopify new-order alerts (2026-12-03): not tried with a real store (`docs/shopify-alerts.md`).
 - Pilot-on-a-laptop files (`deploy/pilot/`: Compose + cloudflared + cutoff cron Worker): config-checked, never run; Railway is used instead.
 
 **Next:**
-1. Tech Provider dashboard steps (new portfolio + app, Login for Business config, webhook), deploy, real signup with a test number. Business verification and App Review after that.
+1. Tech Provider (in progress, tracker: `docs/tech-provider.md` "Where we are now"): business verification approved 2026-11-18, App Review draft waiting on API test calls + videos; moving to `preppr.vybd.ai`. Then webhooks on the new app and a real signup with a test number.
 2. Or BSP instead (360dialog, `docs/360dialog.md`).
 3. Then: `daily_order_open` utility template, onboard the owner's number, `pnpm wa:sync` within 24 h, coexistence smoke test (`docs/coexistence-setup.md`).
 4. Staging kitchen first if time allows (`docs/deploy.md` "Staging": our own number, `.env.staging`, own Neon branch).

@@ -3,7 +3,7 @@ import { menus, messages, products } from "../src/db/schema";
 import { cleanParsedProducts, parseProductLine, parseProductsText, resolvePicks } from "../src/domain/products";
 import { harness, OWNER } from "./helpers";
 
-const FORM = { ORDER_CHANNEL: "whatsform", OWNER_ONLY: "1" };
+const FORM = { ORDER_CHANNEL: "page", OWNER_ONLY: "1" };
 
 async function addAndSave(h: Awaited<ReturnType<typeof harness>>, text: string) {
   const preview = await h.say(OWNER, text);
@@ -121,14 +121,14 @@ describe("owner product list", () => {
   });
 });
 
-describe("menu from the product list (WhatsForm flow)", () => {
+describe("menu from the product list (order-page flow)", () => {
   async function withProducts() {
     const h = await harness({ env: FORM });
     await addAndSave(h, "/add-product Dal makhani 8oz 6, 16oz 10\nRoti 1 each\nPaneer tikka S 5 M 8 L 12");
     return h;
   }
 
-  it("builds today's menu by number, publishes, and hands back form lines and the broadcast", async () => {
+  it("builds today's menu by number, publishes, and hands back the broadcast", async () => {
     const h = await withProducts();
     const preview = await h.say(OWNER, "/menu 1 2 cutoff 11am");
     expect(h.texts(preview)).toContain("Dal Makhani 8oz — $6.00");
@@ -142,15 +142,13 @@ describe("menu from the product list (WhatsForm flow)", () => {
 
     const pub = await h.say(OWNER, { replyId: h.buttonsOf(preview)[0]!.id });
     const bodies = pub.map((o) => o.body);
-    expect(bodies[0]).toContain("Send me your order form link once with /link");
+    expect(bodies[0]).toContain("Your order page shows this menu now");
     const broadcast = bodies.at(-1)!;
     expect(broadcast).toContain("• Dal Makhani — 8oz $6 · 16oz $10");
     expect(broadcast).toContain("• Roti — $1 each");
-    expect(broadcast).toContain("Order by 11:00 AM 👉 [LINK]");
+    expect(broadcast).toContain("Order by 11:00 AM 👉 https://preppr.test/order");
     expect(broadcast).not.toContain("wa.me");
 
-    const linked = await h.say(OWNER, "/link https://whatsform.com/abc123");
-    expect(linked.at(-1)!.body).toContain("👉 https://whatsform.com/abc123");
   });
 
   it("picks by name, with a size subset and a day word", async () => {
@@ -185,7 +183,7 @@ describe("menu from the product list (WhatsForm flow)", () => {
     expect(pub.at(-1)!.body).toContain("• Gulab Jamun — $2");
   });
 
-  it("sends no order summary at the cutoff", async () => {
+  it("sends the owner the summary at the cutoff", async () => {
     const h = await withProducts();
     const preview = await h.say(OWNER, "/menu 1 cutoff 10:30");
     await h.say(OWNER, { replyId: h.buttonsOf(preview)[0]!.id });
@@ -193,11 +191,11 @@ describe("menu from the product list (WhatsForm flow)", () => {
     const before = h.wa.sent.length;
     await h.app.request("/jobs/cutoff", { method: "POST", headers: { "x-job-secret": "job-secret" } });
     await h.drain();
-    expect(h.wa.sent.length).toBe(before);
+    expect(h.wa.sent.slice(before).map((o) => o.body).join("\n")).toContain("Kitchen totals");
     expect((await h.db.select().from(menus))[0]!.status).toBe("closed");
   });
 
-  it("shows the short help in the WhatsForm flow", async () => {
+  it("shows the short help in the order-page flow", async () => {
     const h = await harness({ env: FORM });
     const help = h.texts(await h.say(OWNER, "/help"));
     expect(help).toContain("/how");

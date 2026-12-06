@@ -1,15 +1,11 @@
 import { and, asc, eq, gt, gte } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
-import type { Hono } from "hono";
 import type { Q } from "../db/client";
 import { menus, type Menu, type MenuItem } from "../db/schema";
 import { shortMoney } from "../domain/products";
 import { formatDay, localDate } from "../lib/time";
-import { errFields, log } from "../lib/log";
-import type { Deps } from "./router";
-import { FORM_SCRIPT } from "./formScript";
 
-/** The menu the order form shows: the earliest published menu, today or later, still before its cutoff. */
+/** The menu customers can order from: the earliest published menu, today or later, still before its cutoff. */
 export async function orderableMenu(db: Q, now: Date, tz: string): Promise<Menu | null> {
   const [m] = await db
     .select()
@@ -31,7 +27,7 @@ export type PublicMenu = {
   dishes: { name: string; sizes: { id: string; label: string | null; name: string; price_cents: number; price: string }[] }[];
 };
 
-/** What the order form needs, and nothing else: no customer data. Sizes keep menu order; `name` is what the form writes back. */
+/** What the order page needs, and nothing else: no customer data. Sizes keep menu order; `name` is what the form writes back. */
 export function publicMenu(m: Menu | null, kitchen: string, tz: string): PublicMenu {
   if (!m) return { kitchen, open: false, date: null, day: null, cutoff: null, dishes: [] };
   const groups = new Map<string, PublicMenu["dishes"][number]>();
@@ -55,27 +51,3 @@ export function publicMenu(m: Menu | null, kitchen: string, tz: string): PublicM
   };
 }
 
-/**
- * Public, read-only routes for the WhatsForm order form: GET /public/menu.json
- * (today's dishes, sizes, prices) and GET /wf.js (the script pasted once into
- * WhatsForm's Custom Script, which draws the menu and fills the "Your order" question).
- */
-export function registerFormMenu(app: Hono, deps: Deps) {
-  app.get("/public/menu.json", async (c) => {
-    c.header("access-control-allow-origin", "*");
-    c.header("cache-control", "no-store");
-    try {
-      const m = await orderableMenu(deps.db, deps.now(), deps.cfg.tz);
-      return c.json(publicMenu(m, deps.cfg.kitchenName, deps.cfg.tz));
-    } catch (e) {
-      log.error("public menu failed", errFields(e));
-      return c.json({ error: "unavailable" }, 503);
-    }
-  });
-  app.get("/wf.js", (c) => {
-    c.header("content-type", "application/javascript; charset=utf-8");
-    c.header("cache-control", "public, max-age=300");
-    c.header("access-control-allow-origin", "*");
-    return c.body(FORM_SCRIPT);
-  });
-}
