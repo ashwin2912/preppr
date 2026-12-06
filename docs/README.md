@@ -43,7 +43,7 @@ No cron calls `/jobs/cutoff` on Railway: the owner sends **CLOSE** (or the menu 
 
 ## Where data lives
 
-Neon Postgres (`src/db/schema.ts`):
+Neon Postgres (`src/core/db/schema.ts` for messaging tables, `src/modules/kitchen/schema.ts` for the kitchen's):
 
 | Table | What |
 |---|---|

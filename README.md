@@ -25,8 +25,8 @@ One number, two front ends. The kitchen's WhatsApp Business number stays in the 
 - **Owner:** sends commands from a **personal** WhatsApp number (`OWNER_NUMBERS`) to the business number. Alerts and the cutoff summary arrive there.
 - **Owner replies by hand** in the Business app whenever they like. Meta echoes those messages to the bot (`smb_message_echoes`), and the bot pauses for that customer for 4 hours (or until `RESUME`).
 - **Unknown numbers** get no bot reply unless they ask to order ("order", "menu", "tiffin"), so friends, family and suppliers are left to the owner and stay unread in the app.
-- **Daily menu:** broadcast lists are disabled on a coexistence number, so the bot sends the menu itself to opted-in customers (`src/jobs/menuPush.ts`).
-- **Cost:** replies inside the 24-hour customer-service window are free, and every free-form send goes through `src/wa/send.ts`, which refuses (and logs) outside that window. The only paid message is the `daily_order_open` utility template, for opted-in customers whose window is closed. It never lists dishes or prices, because Meta blocks marketing templates to US numbers.
+- **Daily menu:** broadcast lists are disabled on a coexistence number, so the bot sends the menu itself to opted-in customers (`src/modules/kitchen/jobs/menuPush.ts`).
+- **Cost:** replies inside the 24-hour customer-service window are free, and every free-form send goes through `src/core/wa/send.ts`, which refuses (and logs) outside that window. The only paid message is the `daily_order_open` utility template, for opted-in customers whose window is closed. It never lists dishes or prices, because Meta blocks marketing templates to US numbers.
 - **Onboarding** the number to the API is done once through Meta's Embedded Signup (as a Tech Provider or through a BSP), then `pnpm wa:sync` within 24 h pulls contacts and up to 6 months of chat history.
 
 Setup, template wording, onboarding day and smoke test: [docs/coexistence-setup.md](docs/coexistence-setup.md).
@@ -77,7 +77,7 @@ Copy `.env.example` to `.env` and fill it in. The server, `simulate` and `test:p
 
 ### Trying a free model instead of Claude
 
-The parser model is picked by `LLM_PROVIDER` (`src/llm/index.ts`). Any OpenAI-compatible API works, which is enough to test the whole flow for free:
+The parser model is picked by `LLM_PROVIDER` (`src/modules/kitchen/llm/index.ts`). Any OpenAI-compatible API works, which is enough to test the whole flow for free:
 
 ```sh
 # OpenRouter: key from openrouter.ai/keys; pick a model ending in ":free" at openrouter.ai/models?max_price=0
@@ -91,7 +91,7 @@ Free tiers are rate-limited (OpenRouter: about 20 requests/minute and a small da
 
 To receive real webhooks locally: `cloudflared tunnel --url http://localhost:8080`, then put `https://<tunnel>/webhook` in the Meta webhook config.
 
-Schema changes: edit `src/db/schema.ts`, run `pnpm db:generate`, commit the new file in `drizzle/`. Migrations run automatically at startup (or `pnpm db:migrate`).
+Schema changes: edit `src/core/db/schema.ts` (messaging tables) or `src/modules/kitchen/schema.ts` (kitchen tables), run `pnpm db:generate`, commit the new file in `drizzle/`. Migrations run automatically at startup (or `pnpm db:migrate`).
 
 ### Seeding customers
 
@@ -163,8 +163,8 @@ If the owner hasn't messaged the bot in 24 h (normally the morning `MENU` covers
 - **Per-customer ordering:** the worker claims at most one message per phone at a time, oldest first, so two quick messages from one person can't race. No transaction is held during the model call.
 - **Outbox:** every reply is queued in `outbox` and sent by the worker with retries (2 s → 3 min backoff, 6 attempts; Graph 4xx errors fail at once). Keys are `<inbound wamid>:<n>`, so a retried handler can't send a reply twice. A recipient's messages always go out in order.
 - **Rate limit:** more than 20 messages from one customer in 10 minutes are recorded and ignored (`intent = rate_limited`).
-- **Code first, model second:** `src/llm/rules.ts` reads simple messages ("hi", "2 dal, 3 roti", "thanks", "cancel") without a model call. It's strict: anything with a note, an edit, an unknown word or an ambiguous alias goes to the model. Logs show `source: rules|model`. If the model is down, those simple orders keep working; other messages are retried for about 35 s and then forwarded to the owner, and the customer is told a person will reply.
-- **Money:** the model only returns item ids and quantities. Prices and totals are computed in code from the menu (`src/domain/order.ts`).
+- **Code first, model second:** `src/modules/kitchen/llm/rules.ts` reads simple messages ("hi", "2 dal, 3 roti", "thanks", "cancel") without a model call. It's strict: anything with a note, an edit, an unknown word or an ambiguous alias goes to the model. Logs show `source: rules|model`. If the model is down, those simple orders keep working; other messages are retried for about 35 s and then forwarded to the owner, and the customer is told a person will reply.
+- **Money:** the model only returns item ids and quantities. Prices and totals are computed in code from the menu (`src/modules/kitchen/domain/order.ts`).
 - **Clarify once, then hand off:** low confidence or unmatched items get one clarifying question. If the reply is still unclear, the owner gets a handoff and the bot pauses for that customer for 4 h (or until `RESUME`).
 - **Stale buttons:** Confirm button ids carry the order version, so an old summary can't confirm a newer edit.
 - Every message (in and out) is stored in `messages` with the bot's intent label, for debugging and building eval sets.
@@ -172,29 +172,35 @@ If the owner hasn't messaged the bot in 24 h (normally the morning `MENU` covers
 ## Layout
 
 ```
-src/app.ts              routes: /webhook, /jobs/cutoff, /healthz, /readyz
-src/flows/router.ts     dedupe, lock, owner vs customer, takeover, onboarding
-src/flows/coexistence.ts  owner's app messages (pause bot), history and contact sync
-src/jobs/menuPush.ts    daily menu to opted-in customers (in-window text or utility template)
-src/flows/owner.ts      owner commands, menu publish
-src/flows/customer.ts   ordering, edits, cancel, questions, confirm buttons
-src/flows/onboarding.ts name → area → address note
-src/flows/handoff.ts    owner notification + bot pause
-src/admin/*             chat viewer: CHATS link (auth.ts), conversation list + transcripts
-src/flows/payments.ts   reported payments, verify/reject, PAID/BALANCE/DUES/BLOCK
-src/domain/ledger.ts    balances (confirmed orders − verified payments)
-src/jobs/worker.ts      inbox/outbox worker (src/jobs/queue.ts: claiming)
-src/jobs/watchdog.ts    alerts: no menu, late summary, stuck queue, unverified payments
-src/jobs/sheetSync.ts   DB → Google Sheet (src/sheets/client.ts: REST + service account)
-src/jobs/cutoff.ts      close menus, send summary once
-src/domain/*            menu/order/summary formatting and math, CSV import
-src/domain/exportOrders.ts  orders from chat messages (exports, iPhone backup): menu detection, per-customer reading, CSVs
+src/index.ts                 entry: config, modules, DB, server (src/modules/index.ts: module list)
+src/core/app.ts              routes: /webhook, /healthz, /readyz, /health + each module's routes
+src/core/module.ts           Module contract and registry helpers (docs/modules.md)
+src/core/inbound/router.ts     dedupe, rate limit, route to the module that claims the phone (else the fallback)
+src/modules/kitchen/index.ts  kitchen module: owner vs customer, /admin, /order, /jobs/cutoff, timed jobs
+src/modules/kitchen/flows/customerInbound.ts  takeover, unknown senders, onboarding, then ordering
+src/core/inbound/coexistence.ts  owner's app messages (modules' onEcho: kitchen pauses the bot), history and contact sync
+src/modules/kitchen/jobs/menuPush.ts    daily menu to opted-in customers (in-window text or utility template)
+src/modules/kitchen/flows/owner.ts      owner commands, menu publish
+src/modules/kitchen/flows/customer.ts   ordering, edits, cancel, questions, confirm buttons
+src/modules/kitchen/flows/onboarding.ts name → area → address note
+src/modules/kitchen/flows/handoff.ts    owner notification + bot pause
+src/modules/kitchen/admin/*             chat viewer: CHATS link (auth.ts), conversation list + transcripts
+src/modules/kitchen/flows/payments.ts   reported payments, verify/reject, PAID/BALANCE/DUES/BLOCK
+src/modules/kitchen/domain/ledger.ts    balances (confirmed orders − verified payments)
+src/core/jobs/worker.ts      inbox/outbox worker (src/core/jobs/queue.ts: claiming)
+src/core/jobs/watchdog.ts    alerts: stuck queue, send failures, app idle; then each module's checks
+src/modules/kitchen/jobs/kitchenWatchdog.ts  no menu, late summary, no inbound, unverified payments
+src/modules/kitchen/jobs/sheetSync.ts   DB → Google Sheet (src/modules/kitchen/sheets/client.ts: REST + service account)
+src/modules/kitchen/jobs/cutoff.ts      close menus, send summary once
+src/modules/kitchen/domain/*            menu/order/summary formatting and math, CSV import
+src/modules/kitchen/domain/exportOrders.ts  orders from chat messages (exports, iPhone backup): menu detection, per-customer reading, CSVs
 src/backup/*            iPhone backup reader for preppr-orders: plist, crypto, sqlite adapter, WhatsApp DB, run
-src/signup/routes.ts    Embedded Signup page for coexistence onboarding (not wired into app.ts yet)
+src/core/signup/routes.ts    Embedded Signup page for coexistence onboarding
 scripts/backup-orders.ts  preppr-orders entry point
 deploy/mac/install.sh   one-line Mac installer for preppr-orders
-src/llm/anthropic.ts    Claude prompts (structured outputs)
-src/wa/*                Graph API client, signature check, guarded send
+src/modules/kitchen/llm/anthropic.ts    Claude prompts (structured outputs)
+src/core/wa/*                Graph API client, signature check, guarded send
+src/modules/shopify/*        Shopify new-order alerts module
 ```
 
 ## Status
@@ -203,7 +209,7 @@ Working MVP: tested end to end on Meta's test number, not yet in production. Coe
 
 Recent work:
 - `preppr-orders` (Mac, iPhone backup → orders CSV): built, tested on a synthetic plain and encrypted backup, binary run end to end with a stand-in model. Not yet run on the owner's real backup; binaries still need a public host (`PREPPR_BASE_URL` in `deploy/mac/install.sh`).
-- Chat exports and the iPhone backup now share one order pipeline (`OrderInput` → `extractFromInputs` in `src/domain/exportOrders.ts`).
+- Chat exports and the iPhone backup now share one order pipeline (`OrderInput` → `extractFromInputs` in `src/modules/kitchen/domain/exportOrders.ts`).
 - Embedded Signup for coexistence onboarding: routes and config (`META_APP_ID`, `ES_CONFIG_ID`) written, not yet wired into the app. What's left before launch is tracked in [docs/production-readiness.md](docs/production-readiness.md).
 
 ## License

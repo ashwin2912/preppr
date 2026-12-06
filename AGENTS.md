@@ -12,4 +12,4 @@ Read `CLAUDE.md` first. Delete this file when everything below is done.
 2. App Review: user uploads videos, ticks agree boxes, submits. `/privacy` responds (checked 2026-11-26).
 3. Commit only when the user asks. Don't commit `videos/`, `.DS_Store` or `.env*`.
 
-Open, not urgent: `daily_order_open` classified as Marketing ("Template category" in `docs/tech-provider.md`). If the Free quota runs out again, the likely cause is the worker's polling (`src/jobs/worker.ts`): back off when idle, wake on webhook receipt.
+Open, not urgent: `daily_order_open` classified as Marketing ("Template category" in `docs/tech-provider.md`). If the Free quota runs out again, the likely cause is the worker's polling (`src/core/jobs/worker.ts`): back off when idle, wake on webhook receipt.

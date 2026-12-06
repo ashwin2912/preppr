@@ -2,7 +2,7 @@
 
 Customers order on a page the app serves. Orders go straight into our database, priced in code. Returning customers don't retype their details. There is no "tap Send in WhatsApp" step. Off today: customers order in chat (`ORDER_CHANNEL=bot`).
 
-Code: `src/flows/orderPage.ts` (routes, page), `src/domain/orderPage.ts` (masking, form fields, tokens), `src/flows/dayOrders.ts` (owner views over both sources). Tests: `test/orderPage.test.ts`.
+Code: `src/modules/kitchen/flows/orderPage.ts` (routes, page), `src/modules/kitchen/domain/orderPage.ts` (masking, form fields, tokens), `src/modules/kitchen/flows/dayOrders.ts` (owner views over both sources). Tests: `test/orderPage.test.ts`.
 
 ## One link for everyone
 
@@ -39,7 +39,7 @@ Menu item ids are positional, so rebuilding a menu used to shift them under exis
 ## Security
 
 - Device token: 256 random bits, cookie `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/order`, 400 days; sha256 only in the DB.
-- POSTs: same-origin check (`Sec-Fetch-Site`, else `Origin`), shared with the kitchen page (`src/admin/http.ts`).
+- POSTs: same-origin check (`Sec-Fetch-Site`, else `Origin`), shared with the kitchen page (`src/core/web/http.ts`).
 - Rate limits (in memory, one instance; `ORDER_LIMITS`): phone step 10 per 15 min per IP, submit 20 per 15 min per IP, 20 order changes per phone per day. The IP is the last `X-Forwarded-For` hop (the one Railway's proxy adds).
 - Prices only from the menu (`priceLines` / `orderTotal`). Quantities 1–50, only ids on the open menu.
 - Headers: CSP with a per-response script nonce, no external scripts, `form-action 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `noindex`, `no-store`.

@@ -44,14 +44,14 @@ She types normally, no commands to remember. Every change ends in a preview with
 | `same as yesterday`, `same as Monday but no rice, add kheer` | Copies an earlier menu at today's prices; dishes no longer on her list are left out and named |
 | `kitna banana hai`, `who ordered`, `message to forward` | Same as `/what`, `/orders`, `/message` |
 
-**How it's read** (`src/flows/ownerChat.ts`):
+**How it's read** (`src/modules/kitchen/flows/ownerChat.ts`):
 1. Exact command words (`/how`, `ORDERS`, `/add-product …`) run as before.
-2. Strict code rules (`src/domain/ownerRules.ts`): `today <dishes>`, `same as <day>`, `cutoff <time>`, dish lines with prices. Any doubt goes to the model.
+2. Strict code rules (`src/modules/kitchen/domain/ownerRules.ts`): `today <dishes>`, `same as <day>`, `cutoff <time>`, dish lines with prices. Any doubt goes to the model.
 3. The model (`llm.interpretOwner`, prompt `OWNER_SYSTEM`) picks one action and refers to dishes by their number in her list and to sizes by their exact labels. Code resolves both and lists anything it can't match back to her. Prices must appear in her message (or be the size's current price, for edits).
 4. "The menu she's working on" is the draft from her last preview (kv `owner_ctx:<phone>`, 2 hours, cleared on Publish), else the next menu from today on.
 5. Cutoff on a draft: new preview. On a published menu: changed in place (it may already have orders), then `/message` gives the updated broadcast.
 
-**Morning nudge** (`src/jobs/menuNudge.ts`, every minute from the worker): on a kitchen day, in the 3 hours after `MENU_EXPECTED_BY`, with no menu (not even a draft) for today, each owner gets "What's on today? Last time (Mon): …" with **Same as Mon** and **Show my dishes**. Once a day, and only if her 24-hour window is open (no template). She may often be outside the window (her last message was yesterday morning), so in practice it fires on days she has already messaged the bot.
+**Morning nudge** (`src/modules/kitchen/jobs/menuNudge.ts`, every minute from the worker): on a kitchen day, in the 3 hours after `MENU_EXPECTED_BY`, with no menu (not even a draft) for today, each owner gets "What's on today? Last time (Mon): …" with **Same as Mon** and **Show my dishes**. Once a day, and only if her 24-hour window is open (no template). She may often be outside the window (her last message was yesterday morning), so in practice it fires on days she has already messaged the bot.
 
 **Real-model check:** `pnpm test:owner` runs `test/fixtures/owner-messages.json` (English and Hinglish phrasings) against the model in `.env`.
 

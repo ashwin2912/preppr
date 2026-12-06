@@ -192,7 +192,7 @@ Meta's test number and the 360dialog sandbox can't do coexistence (no echoes, hi
    ```
 
    Every script that reads `.env` reads `$ENV_FILE` instead when it's set. Variables already set in the shell still win.
-5. **Capture real payloads:** copy echo, history, state-sync and template-status bodies from `raw_webhooks` into `test/fixtures/webhooks/` (replace the phone numbers), and fix `src/wa/normalize.ts` / `src/flows/coexistence.ts` wherever they differ.
+5. **Capture real payloads:** copy echo, history, state-sync and template-status bodies from `raw_webhooks` into `test/fixtures/webhooks/` (replace the phone numbers), and fix `src/core/wa/normalize.ts` / `src/core/inbound/coexistence.ts` wherever they differ.
 6. **Smoke test** (docs/coexistence-setup.md) with team phones as customers in `live`, then once each in `shadow` and `assist`.
 7. **Kitchen feedback:** load the kitchen's real menu, areas, cutoff and payment text. The owner and a few regulars message the test number as customers, and the owner tries the commands from their personal number (add it to `OWNER_NUMBERS` for the session). Misparses become fixtures (`pnpm import:chat-export --fixtures`, `pnpm test:parser`).
 

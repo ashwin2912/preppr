@@ -1,0 +1,78 @@
+# Modules
+
+Preppr is a shared messaging core (`src/core/`) and business modules (`src/modules/<name>/`). A deployment turns modules on by its settings. Today there are two:
+
+| Module | On when | What it does |
+|---|---|---|
+| `kitchen` | `OWNER_NUMBERS` and `AREAS` are set | Owner commands and chat, customer onboarding and ordering, kitchen page, `/order`, cutoff, menu push, Sheet sync |
+| `shopify` | `SHOPIFY_SHOP`, `SHOPIFY_WEBHOOK_SECRET`, `STORE_NAME`, `STORE_NUMBERS` are set | New-order alerts to a store's staff, STOP/START |
+
+`MODULES=kitchen,shopify` forces the list. A listed module whose settings are missing fails at startup. Startup also fails when no module is on, and when a module's settings are only partly set.
+
+## What core does
+
+- WhatsApp in and out (`core/wa/`): providers (Meta, 360dialog), the 24 h window, the outbox, idempotency keys, rollout modes (`BOT_MODE`, `BOT OFF`).
+- Inbound pipeline (`core/inbound/`): `raw_webhooks` → normalize → inbox → `handleInbound`. It stores the message, applies the rate limit, then routes it to a module.
+- Coexistence history and contacts.
+- Worker and queue (`core/jobs/`).
+- Core watchdog: stuck queue, send failures, Business app idle.
+- `/health`, `/readyz`, `/healthz`.
+- The public home, privacy and Embedded Signup pages (`core/signup/`), HTML helpers and signed links (`core/web/`).
+- `pnpm wa:check`.
+
+## The contract (`src/core/module.ts`)
+
+```ts
+type Module = {
+  name: string;
+  config(env, core): object | undefined;     // own settings; undefined = off; throw when half-set
+  staffPhones(cfg): string[];                // always allowed to receive (rollout gate)
+  owners?(cfg): string[];                    // notifyOwners targets, "owner_delivery_failed" tag
+  rateLimitExempt?(cfg, phone): boolean;
+  claims?(cfg, phone): boolean;              // phones this module knows by role
+  handle?(ctx, msg, { profileName, markRead }): Promise<void>;
+  fallback?: boolean;                        // gets senders nobody claims; at most one module
+  routes?(app, deps): void;
+  periodic?(deps): Periodic[];               // run from the worker's start loop
+  watchdog?(deps, { alert, opsAlert, firstTime, fired }): Promise<void>;
+  templates?(cfg): TemplateDef[];            // wa:templates:sync, wa:check
+  onEcho?(deps, to): Promise<void>;          // owner typed in the Business app (echo already stored)
+  inboundFailed?(ctx, row, error): Promise<boolean>;  // true = handled; else core's generic apology
+};
+```
+
+**Routing.** Modules are listed in `src/modules/index.ts` (`ALL_MODULES`), and that order is the claim order. The first module whose `claims` returns true gets the message: core marks it read and calls `handle`. Otherwise the fallback module's `handle` runs (the kitchen: customers and onboarding), and it calls `markRead` itself once it decides to answer. With no fallback, the message is tagged `unclaimed` and gets no reply.
+
+**Config.** `loadConfig(env)` from `src/modules` merges core settings and each enabled module's slice into one `cfg`, with `cfg.modules` set to the enabled list. Module fields exist only while the module is on.
+
+**Types.** Core types (`Ctx`, `Deps`, `CoreConfig`) know nothing about modules. Each module has a `ctx.ts` that adds its own settings and services (the kitchen adds `llm` and `sheets`) and casts once at the hook boundary.
+
+## Rules
+
+- Core never imports from `src/modules/`, and modules never import each other. `test/boundaries.test.ts` enforces this.
+- Only `src/index.ts` (the entry) and `src/modules/index.ts` (the list) know every module.
+- A module's tables live in its own `schema.ts`. `drizzle.config.ts` lists every schema file. Core tables never reference module tables.
+- Everything in CLAUDE.md "Rules that matter" applies inside modules too: send through `send()`, time from `ctx.now()`, idempotent handlers, money in code.
+
+## Adding a module
+
+1. Create `src/modules/<name>/` with:
+   - `config.ts`: a zod schema over the env, returning the slice or `undefined`, and throwing when it's half set.
+   - `ctx.ts`: the module's `Config`/`Ctx`/`Deps` and the casts.
+   - `index.ts`: the `Module` object.
+2. Add it to `ALL_MODULES` in `src/modules/index.ts`. Its position is its claim order. Add its slice type to `AppConfig`.
+3. Tables: add `src/modules/<name>/schema.ts`, list it in `drizzle.config.ts`, run `pnpm db:generate`, and commit the migration.
+4. If it sends templates outside the 24 h window: `templates()` returning utility `TemplateDef`s, with no prices or promotions. `pnpm wa:templates:sync` then creates them.
+5. If it needs a service (model, API client), build it in `src/index.ts` only when the module is on, as the kitchen's parser is.
+6. Tests:
+   - Use `harness({ env, modules: ["<name>"] })`.
+   - Add a "this module only" test like `test/storeOnly.test.ts`.
+   - Keep `test/boundaries.test.ts` green.
+7. Privacy: the `/privacy` text is still one page in `core/signup/privacy.ts`. Add what the module stores there (per-module sections are future work).
+
+## Checklist
+
+- [ ] `pnpm typecheck && pnpm test && pnpm build`
+- [ ] `pnpm db:generate` makes only the migration you meant
+- [ ] Existing envs still load the same modules (`.env.assistant` → kitchen)
+- [ ] An env with only the new module boots, with no kitchen routes or jobs

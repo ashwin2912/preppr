@@ -21,14 +21,14 @@ Checked against docs.360dialog.com on 2026-11-05 (append `.md` to any page for m
 
 ## Webhooks
 
-- **Not signed.** No HMAC. We set a custom header with the URL (`X-Preppr-Secret: $WA_WEBHOOK_SECRET`), and the app compares it in constant time (`src/wa/provider/index.ts`). A bad or missing secret gets 401 and `alert=webhook_auth_rejected`.
+- **Not signed.** No HMAC. We set a custom header with the URL (`X-Preppr-Secret: $WA_WEBHOOK_SECRET`), and the app compares it in constant time (`src/core/wa/provider/index.ts`). A bad or missing secret gets 401 and `alert=webhook_auth_rejected`.
 - URL rules: HTTPS with a valid certificate, **no `_` and no `:port`**. Ours is `https://wa.<domain>/webhooks/whatsapp`. `pnpm wa:webhook:set` checks it.
 - **Response time: 200 within 5 s** (the docs target a median ≤ 250 ms with < 1% over 1 s), not "80 ms". We store the raw body (one insert) and ack. The worker does the rest.
 - Retries: one page says up to 7 days, another says typically 24 h. Our dedupe (`raw_webhooks.dedupe_key`) makes redelivery harmless either way.
 - **Propagation:** "15–20 s" is documented for `/waba_webhook`. Nothing is stated for `/v1/configs/webhook`. `wa:webhook:set` polls GET for up to 60 s either way.
 - **Key rotation:** "Generating a new API key will revoke all existing API keys," and the key is shown only once. **The docs don't say the webhook URL is removed.** We re-check and re-set it anyway (runbook).
 
-## Envelopes (normalized by shape in `src/wa/normalize.ts`)
+## Envelopes (normalized by shape in `src/core/wa/normalize.ts`)
 
 - Messages, statuses and `smb_message_echoes` come in Meta's envelope: `entry[].changes[].{field, value}`. Echoes are under `value.message_echoes[]`.
 - `history` and `smb_app_state_sync` come in 360dialog's own envelope: `{"id": EVENT_ID, "event": "history" | "smb_app_state_sync", "data": {"id": WABA_ID, "messaging_product", "metadata", ...}}`.
@@ -57,7 +57,7 @@ Checked against docs.360dialog.com on 2026-11-05 (append `.md` to any page for m
   - Webhook must be HTTPS.
 - So the sandbox can test: inbound text → parsed order → confirmation, webhook auth, and `wa:check`. It **cannot** test echoes (needs a real coexistence number), template sync, or voice notes. Those are checked on onboarding day.
 
-## Error mapping (`src/wa/errors.ts`)
+## Error mapping (`src/core/wa/errors.ts`)
 
 | Response | Retry? | Kind |
 |---|---|---|

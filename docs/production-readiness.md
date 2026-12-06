@@ -125,9 +125,9 @@ One wrong order, or half an hour of the owner's time sorting one out, costs more
 | Option | Saving | Accuracy risk | Notes |
 |---|---|---|---|
 | **Code parser first, model only when unsure** (recommended) | Likely 50–80% fewer model calls | None added: anything unclear still goes to the model | Most messages are "2 dal 3 roti", "Order", or "hi". Matching item names, aliases and number words (ek, do, teen, char) in code handles them. Faster, and keeps simple orders working when the Claude API is down (item 9). |
-| **Turn off Haiku's thinking** | Fewer output tokens, lower latency | Re-run the parser evaluation to confirm | One-line change in `src/llm/anthropic.ts`. Haiku 5.5 allows thinking off at `low` effort. |
+| **Turn off Haiku's thinking** | Fewer output tokens, lower latency | Re-run the parser evaluation to confirm | One-line change in `src/modules/kitchen/llm/anthropic.ts`. Haiku 5.5 allows thinking off at `low` effort. |
 | Prompt caching | Little or none | None | The prompt is likely below the minimum cacheable size. Not worth doing. |
-| Other cheap hosted models (Gemini Flash-Lite, small GPT models, Llama on Groq or Together) | Possibly lower; check current prices | Unknown on Hinglish, edits, "same as yesterday" | Swapping costs one adapter file: all model calls go through the `Llm` interface in `src/llm/types.ts`. Run the same evaluation before switching. |
+| Other cheap hosted models (Gemini Flash-Lite, small GPT models, Llama on Groq or Together) | Possibly lower; check current prices | Unknown on Hinglish, edits, "same as yesterday" | Swapping costs one adapter file: all model calls go through the `Llm` interface in `src/modules/kitchen/llm/types.ts`. Run the same evaluation before switching. |
 | Local model (Ollama, ~8B model on the laptop) | $0 per call | Higher: weaker on Hinglish and edits; 2–5 s per reply | Ties parsing to the laptop. Not recommended for live orders. |
 
 ### How the code-first parser would decide
@@ -148,7 +148,7 @@ The rule parser must be strict: it only accepts a message when every part of it 
 
 ### Recommendation
 
-1. ~~Build the code-first parser~~ (done: `src/llm/rules.ts`). Try thinking off. This likely brings model cost down to a few dollars a month, and it also delivers item 9.
+1. ~~Build the code-first parser~~ (done: `src/modules/kitchen/llm/rules.ts`). Try thinking off. This likely brings model cost down to a few dollars a month, and it also delivers item 9.
 2. Add a comparison mode to the parser evaluation (same fixtures, several models, accuracy and cost side by side).
 3. Switch providers only if another model matches Claude's accuracy on the owner's real messages.
 

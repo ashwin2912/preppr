@@ -1,5 +1,7 @@
 # Platform plan: from one tiffin bot to a multi-tenant business messaging agent
 
+> File paths in this document are from before the core/modules split (2026-12-06). Today's layout: `docs/modules.md`.
+
 Status: **proposal for review, 2026-11-14. Nothing here is implemented.** Written from a read of the repo on `main` (303 tests passing, typecheck clean). No code was changed.
 
 Target: a platform where each tenant is a business with its own scoped agent on WhatsApp. MVP is "owner updates" for 2–3 Shopify stores (daily digest, threshold alerts, read-only Q&A), while the tiffin kitchen keeps running unchanged as tenant #1.

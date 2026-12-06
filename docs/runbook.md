@@ -35,7 +35,7 @@ where status='failed' and created_at > now() - interval '6 hours';
 1. Did it arrive? Run `select id, shape, status, received_at from raw_webhooks where body_json->>'event' in ('history','smb_app_state_sync') or body_json::text like '%"history"%' order by id;`
    - Rows exist: `pnpm wa:sync --from-db`.
    - `alert=history_declined` fired: the owner turned history sharing off during the QR step. It can't be re-requested without re-onboarding, so go to step 3.
-2. No rows: as a direct client, download history from the 360dialog Hub, then `pnpm wa:sync <file.json>`. If the file shape isn't recognized, it prints 0 chunks. Keep the file and look at it. `normalizeFile` in `src/wa/normalize.ts` is where to add the shape.
+2. No rows: as a direct client, download history from the 360dialog Hub, then `pnpm wa:sync <file.json>`. If the file shape isn't recognized, it prints 0 chunks. Keep the file and look at it. `normalizeFile` in `src/core/wa/normalize.ts` is where to add the shape.
 3. Last resort: the owner exports the busiest chats (WhatsApp → chat → Export chat → Without media), then `pnpm import:chat-export <folder> --fixtures test/fixtures/real.json`.
 
 ## Bot misbehaving (wrong orders, wrong replies, loops)
@@ -47,7 +47,7 @@ where status='failed' and created_at > now() - interval '6 hours';
 
 ## Unknown webhook shape (`alert=webhook_unknown_shape`)
 
-Nothing is lost. Look at it with `select body_json from raw_webhooks where shape='unknown' or last_error is not null order by id desc limit 5;`. Add the shape to `src/wa/normalize.ts` with a fixture in `test/fixtures/webhooks/`. Then replay: `update raw_webhooks set status='pending', attempts=0, next_attempt_at=now() where id=<id>;`
+Nothing is lost. Look at it with `select body_json from raw_webhooks where shape='unknown' or last_error is not null order by id desc limit 5;`. Add the shape to `src/core/wa/normalize.ts` with a fixture in `test/fixtures/webhooks/`. Then replay: `update raw_webhooks set status='pending', attempts=0, next_attempt_at=now() where id=<id>;`
 
 ## Business app idle (`alert=app_idle`)
 
