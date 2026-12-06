@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { customers, type Customer } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { waLink } from "../lib/phone";
 import { notifyOwners, sendText } from "../wa/send";
 import type { Incoming } from "../wa/types";

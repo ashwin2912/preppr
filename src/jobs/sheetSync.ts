@@ -6,7 +6,7 @@ import { allBalances } from "../domain/ledger";
 import { ownerMenu } from "../domain/menu";
 import { shortLines } from "../domain/order";
 import { kitchenTotals, loadSummaryData } from "../domain/summary";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/kitchen/ctx";
 import { errFields, log } from "../lib/log";
 import { formatClock, formatDay } from "../lib/time";
 import type { Cell } from "../sheets/client";

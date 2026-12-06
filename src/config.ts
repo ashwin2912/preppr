@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { normalizePhone } from "./lib/phone";
 import { checkModules, type Module } from "./module";
-import type { KitchenConfig } from "./modules/kitchen/config";
-import type { ShopifyConfig } from "./modules/shopify/config";
 
 const csv = (s: string) =>
   s
@@ -127,21 +125,16 @@ export type CoreConfig = {
   esGraphVersion: string;
 };
 
-/**
- * Core plus every module's settings. A module's fields are only present when
- * it's on; module code runs only then. (Shopify's slice stays optional.)
- */
-export type Config = CoreConfig & KitchenConfig & Partial<ShopifyConfig>;
-
 /** A module's own settings: undefined = off; throws when they're partly set. */
 export type ModuleConfigFn = (env: NodeJS.ProcessEnv, core: CoreConfig) => object | undefined;
 
 /**
- * Parse core settings, then each module's (`Module.config`). A module is on
+ * Parse core settings, then each module's (`Module.config`), merged into one
+ * object (a module's fields are there only when it's on). A module is on
  * when its settings are present, or exactly the MODULES list when set (a
  * listed module without its settings fails). At least one module must be on.
  */
-export function loadConfig(env: NodeJS.ProcessEnv, all: Module[]): Config {
+export function loadConfig<T extends CoreConfig = CoreConfig>(env: NodeJS.ProcessEnv, all: Module[]): T {
   checkModules(all);
   const e = EnvSchema.parse(env);
   if (e.WA_PROVIDER === "meta" && (!e.WA_APP_SECRET || !e.WA_VERIFY_TOKEN))
@@ -205,5 +198,5 @@ export function loadConfig(env: NodeJS.ProcessEnv, all: Module[]): Config {
     enabled.push(m);
   }
   if (!enabled.length) throw new Error("No module is on: set OWNER_NUMBERS and AREAS (kitchen), or SHOPIFY_* and STORE_* (store alerts)");
-  return Object.assign({}, core, ...slices, { modules: enabled }) as Config;
+  return Object.assign({}, core, ...slices, { modules: enabled }) as T;
 }

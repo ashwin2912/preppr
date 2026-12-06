@@ -1,7 +1,7 @@
 import { and, count, eq, gt, gte, inArray, isNull, like, lt, lte, ne, notExists } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { menus, outbox, payments, waStatuses } from "../db/schema";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/kitchen/ctx";
 import type { WatchdogTools } from "../module";
 import { addDays, localDate, zonedInstant } from "../lib/time";
 import { send } from "../wa/send";

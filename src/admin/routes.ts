@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { formatInTimeZone } from "date-fns-tz";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/kitchen/ctx";
 import { money, shortLines } from "../domain/order";
 import { methodLabel } from "../domain/ledger";
 import { balanceText } from "../flows/payments";

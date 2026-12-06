@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import type { Config, ModuleConfigFn } from "./config";
+import type { CoreConfig, ModuleConfigFn } from "./config";
 import type { Ctx } from "./ctx";
 import type { InboxRow } from "./db/schema";
 import type { Deps } from "./flows/router";
@@ -39,13 +39,13 @@ export type Module = {
   /** Parse this module's settings from the environment: undefined = off; throw when partly set. */
   config: ModuleConfigFn;
   /** Phones that may always receive messages (rollout gate). */
-  staffPhones(cfg: Config): string[];
+  staffPhones(cfg: CoreConfig): string[];
   /** Phones of the people who run the business: owner notices, delivery-failure alerts. */
-  owners?(cfg: Config): string[];
+  owners?(cfg: CoreConfig): string[];
   /** Senders not counted by the inbound rate limit. */
-  rateLimitExempt?(cfg: Config, phone: string): boolean;
+  rateLimitExempt?(cfg: CoreConfig, phone: string): boolean;
   /** Phones this module recognises by role (kitchen owner, store staff). */
-  claims?(cfg: Config, phone: string): boolean;
+  claims?(cfg: CoreConfig, phone: string): boolean;
   /** Handle a message from a claimed phone, or (fallback module only) from anyone else. */
   handle?(ctx: Ctx, msg: Incoming, info: InboundInfo): Promise<void>;
   /** The one module that gets unclaimed senders. At most one. */
@@ -57,7 +57,7 @@ export type Module = {
   /** Extra checks for runWatchdog, after the core ones. */
   watchdog?(deps: Deps, tools: WatchdogTools): Promise<void>;
   /** Message templates this module sends (pnpm wa:templates:sync, wa:check). */
-  templates?(cfg: Config): TemplateDef[];
+  templates?(cfg: CoreConfig): TemplateDef[];
   /** Coexistence: the owner typed to `to` in the Business app (the echo is already stored). */
   onEcho?(deps: Deps, to: string): Promise<void>;
   /** An inbound message used up its retries. Return true if handled (core then sends nothing). */
@@ -65,16 +65,16 @@ export type Module = {
 };
 
 /** Enabled modules, in claim order. */
-export const modulesOf = (cfg: Config): Module[] => cfg.modules;
+export const modulesOf = (cfg: CoreConfig): Module[] => cfg.modules;
 
 /** Owners of every enabled module, deduped. */
-export const ownerPhones = (cfg: Config): string[] => [...new Set(modulesOf(cfg).flatMap((m) => m.owners?.(cfg) ?? []))];
+export const ownerPhones = (cfg: CoreConfig): string[] => [...new Set(modulesOf(cfg).flatMap((m) => m.owners?.(cfg) ?? []))];
 
 /** Some module lists this phone as staff. */
-export const moduleStaff = (cfg: Config, phone: string) => modulesOf(cfg).some((m) => m.staffPhones(cfg).includes(phone));
+export const moduleStaff = (cfg: CoreConfig, phone: string) => modulesOf(cfg).some((m) => m.staffPhones(cfg).includes(phone));
 
 /** The first module that claims this phone, else the fallback module, else null. */
-export function moduleFor(cfg: Config, phone: string): { module: Module; claimed: boolean } | null {
+export function moduleFor(cfg: CoreConfig, phone: string): { module: Module; claimed: boolean } | null {
   const mods = modulesOf(cfg);
   const claimer = mods.find((m) => m.claims?.(cfg, phone));
   if (claimer) return { module: claimer, claimed: true };

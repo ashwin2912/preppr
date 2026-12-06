@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { and, count, desc, eq, isNull, max } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/kitchen/ctx";
 import { customerDevices, customers, menus, orders, products, type Customer, type Menu, type Product, type ProductSize } from "../db/schema";
 import { importCustomers, parseContactsVcf, parseCustomersCsv, type ImportReport } from "../domain/importCustomers";
 import { prepTotals } from "../domain/prep";

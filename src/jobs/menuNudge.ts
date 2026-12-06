@@ -2,7 +2,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { and, desc, eq, lt, ne } from "drizzle-orm";
 import { kvFirstTime } from "../db/kv";
 import { menus, products } from "../db/schema";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/kitchen/ctx";
 import { log } from "../lib/log";
 import { formatDay, localDate, zonedInstant } from "../lib/time";
 import { send, windowOpen } from "../wa/send";

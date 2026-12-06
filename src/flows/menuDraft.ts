@@ -1,5 +1,5 @@
 import { and, eq, ne } from "drizzle-orm";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import type { Q } from "../db/client";
 import { menus, orders, type Menu } from "../db/schema";
 import { keepItemIds } from "../domain/products";

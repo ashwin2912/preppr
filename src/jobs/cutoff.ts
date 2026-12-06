@@ -1,6 +1,6 @@
 import { and, eq, gte, isNull, lte } from "drizzle-orm";
 import { menus } from "../db/schema";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/kitchen/ctx";
 import { sendSummary } from "../flows/owner";
 import { errFields, log } from "../lib/log";
 import { addDays, localDate } from "../lib/time";

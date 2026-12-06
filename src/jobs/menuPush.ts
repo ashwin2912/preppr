@@ -1,6 +1,6 @@
 import { and, count, eq, isNull, ne, or } from "drizzle-orm";
 import { customers, kv, type Menu } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { formatMenuForCustomer } from "../domain/menu";
 import { formatClock, formatDay } from "../lib/time";
 import { send, sendTemplate, windowOpen } from "../wa/send";

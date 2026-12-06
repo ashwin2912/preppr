@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
 import { and, asc, desc, eq, gte, lt, ne } from "drizzle-orm";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import type { Q } from "../db/client";
 import { kvGet, kvSet } from "../db/kv";
 import { kv, menus, products, type Menu, type Product } from "../db/schema";

@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import type { Deps } from "../flows/router";
+import type { Deps } from "../modules/shopify/ctx";
 import { errFields, log } from "../lib/log";
 import { alertOrder, parseOrder, verifyShopify } from "./orderAlert";
 

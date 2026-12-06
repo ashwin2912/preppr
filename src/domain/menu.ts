@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, ne } from "drizzle-orm";
-import type { Config } from "../config";
+import type { Config } from "../modules/kitchen/ctx";
 import type { Q } from "../db/client";
 import { menus, type Menu, type MenuItem } from "../db/schema";
 import type { ParsedMenu } from "../llm/types";

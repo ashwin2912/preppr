@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { customers, payments, type Customer, type Payment, type PaymentMethod } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { allBalances, balance, methodLabel, parseAmount, parseMethod, type Balance } from "../domain/ledger";
 import { money } from "../domain/order";
 import { normalizePhone } from "../lib/phone";

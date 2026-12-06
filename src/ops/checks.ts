@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Config } from "../config";
+import type { CoreConfig } from "../config";
 import type { DB } from "../db/client";
 import { lastInboundWebhookAt } from "../jobs/watchdog";
 import { D360_SECRET_HEADER } from "../wa/provider/d360";
@@ -19,7 +19,7 @@ export function webhookUrlProblem(url: string): string | null {
   return null;
 }
 
-export const webhookUrlFor = (cfg: Config) => (cfg.publicUrl ? `${cfg.publicUrl}/webhooks/whatsapp` : null);
+export const webhookUrlFor = (cfg: CoreConfig) => (cfg.publicUrl ? `${cfg.publicUrl}/webhooks/whatsapp` : null);
 
 /** Whether the provider's webhook config points at us with our secret. Header values may come back masked. */
 export function webhookMatches(w: WebhookConfig | null, url: string): boolean {
@@ -30,7 +30,7 @@ export function webhookMatches(w: WebhookConfig | null, url: string): boolean {
 export type CheckLine = { name: string; result: "PASS" | "FAIL" | "N/A"; detail: string };
 
 /** Everything `pnpm wa:check` prints. Never throws: each check reports its own failure. */
-export async function runChecks(cfg: Config, provider: WaProvider, db: DB | null, now = new Date()): Promise<CheckLine[]> {
+export async function runChecks(cfg: CoreConfig, provider: WaProvider, db: DB | null, now = new Date()): Promise<CheckLine[]> {
   const out: CheckLine[] = [];
   const step = async (name: string, fn: () => Promise<Omit<CheckLine, "name">>) => {
     try {

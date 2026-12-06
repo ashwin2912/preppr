@@ -28,7 +28,8 @@ const sheets = kitchen && cfg.googleServiceAccountJson && cfg.sheetId ? new Goog
 if (kitchen && !sheets) log.warn("Google Sheet sync off: set GOOGLE_SERVICE_ACCOUNT_JSON and SHEET_ID to turn it on");
 // Only kitchen code reads llm, and only when the kitchen is on.
 const llm = picked?.llm ?? (null as never);
-const { app, worker } = createApp({ db, wa, llm, cfg, sheets, now: () => new Date() });
+const deps = { db, wa, llm, cfg, sheets, now: () => new Date() };
+const { app, worker } = createApp(deps);
 
 const server = serve({ fetch: app.fetch, port: cfg.port }, (info) =>
   log.info("listening", { port: info.port, provider: cfg.waProvider, mode: cfg.botMode, dryRun: cfg.waDryRun, modules, parser: picked?.label ?? "none" }),

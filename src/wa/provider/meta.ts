@@ -1,4 +1,4 @@
-import type { Config } from "../../config";
+import type { CoreConfig } from "../../config";
 import { log } from "../../lib/log";
 import { GraphWaClient } from "../client";
 import { classifySendError } from "../errors";
@@ -12,7 +12,7 @@ export class MetaProvider implements WaProvider {
   private client: GraphWaClient;
   private graph: string;
 
-  constructor(private cfg: Config) {
+  constructor(private cfg: CoreConfig) {
     this.client = new GraphWaClient(cfg.waToken, cfg.waPhoneNumberId, cfg.waGraphVersion, { url: cfg.waApiUrl, authHeader: cfg.waAuthHeader });
     this.graph = `https://graph.facebook.com/${cfg.waGraphVersion}`;
   }

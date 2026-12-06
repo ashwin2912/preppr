@@ -1,6 +1,6 @@
 import { and, desc, eq, lt } from "drizzle-orm";
 import { customers, menus, messages, orders, type Customer, type Menu, type Order, type OrderLine } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { currentMenu, formatMenuForCustomer, ordersOpen } from "../domain/menu";
 import { CONFIDENCE_MIN, formatLines, money, orderTotal, priceLines, remapLines, toSimple } from "../domain/order";
 import { log } from "../lib/log";

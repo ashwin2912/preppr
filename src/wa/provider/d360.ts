@@ -1,4 +1,4 @@
-import type { Config } from "../../config";
+import type { CoreConfig } from "../../config";
 import { toGraphPayload } from "../client";
 import { classifySendError } from "../errors";
 import type { Outbound } from "../types";
@@ -22,7 +22,7 @@ export class D360Provider implements WaProvider {
   readonly base: string;
 
   constructor(
-    private cfg: Pick<Config, "waToken" | "waApiUrl">,
+    private cfg: Pick<CoreConfig, "waToken" | "waApiUrl">,
     private fetchFn: typeof fetch = fetch,
   ) {
     this.base = d360Base(cfg.waApiUrl);

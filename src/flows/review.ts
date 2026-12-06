@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, like } from "drizzle-orm";
 import { customers, kv, messages, orders, outbox } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { ownerMenu } from "../domain/menu";
 import { shortLines } from "../domain/order";
 import { zonedInstant, localDate } from "../lib/time";

@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/shopify/ctx";
 import { kvDelete, kvGet, kvSet } from "../db/kv";
 import { tagIntent } from "../flows/state";
 import { notifyOps, send, sendText, sendTemplate, windowOpen } from "../wa/send";

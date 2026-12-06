@@ -14,7 +14,7 @@ import { rateLimiter } from "../lib/rateLimit";
 import { formatDay, localDate } from "../lib/time";
 import { send } from "../wa/send";
 import { orderableMenu, publicMenu, type PublicMenu } from "./publicMenu";
-import type { Deps } from "./router";
+import type { Deps } from "../modules/kitchen/ctx";
 
 /**
  * The customer order page (docs/order-page.md). One shared link, /order. The first

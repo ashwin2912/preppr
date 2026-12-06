@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { menus, type Menu } from "../db/schema";
 import { prepTotals } from "../domain/prep";
 import { money } from "../domain/order";

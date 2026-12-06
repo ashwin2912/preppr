@@ -66,6 +66,6 @@ if (!events.length) {
   console.log("Nothing to import. Fallback: pnpm import:chat-export <export.txt|folder>");
   process.exit(0);
 }
-await applyEvents({ db, wa: new DryRunWaClient(false), llm: null as never, cfg, now: () => new Date() }, events, new Date());
+await applyEvents({ db, wa: new DryRunWaClient(false), cfg, now: () => new Date() }, events, new Date());
 console.log("Imported (idempotent; safe to re-run).");
 process.exit(0);

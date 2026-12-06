@@ -1,5 +1,5 @@
 import { formatInTimeZone } from "date-fns-tz";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { ruleOwner } from "../domain/ownerRules";
 import { cleanParsedProducts, describePicks, formatSizes, parseProductsText, picksFromMenu, resolvePicks } from "../domain/products";
 import type { OwnerAction } from "../llm/types";

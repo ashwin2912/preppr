@@ -1,5 +1,5 @@
 import { and, eq, isNull, or } from "drizzle-orm";
-import type { Config } from "../config";
+import type { Config } from "../modules/kitchen/ctx";
 import type { Q } from "../db/client";
 import { kvGet, kvSet } from "../db/kv";
 import { customers } from "../db/schema";

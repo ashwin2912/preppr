@@ -1,6 +1,6 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 import { conversationState, customers, menus, type Menu } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { buildMenu, currentMenu, formatBroadcast, ownerMenu } from "../domain/menu";
 import { buildOrdersList, buildSummary, loadSummaryData } from "../domain/summary";
 import { errFields, log } from "../lib/log";

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { customers } from "../db/schema";
-import type { Ctx } from "../ctx";
+import type { Ctx } from "../modules/kitchen/ctx";
 import { normalizePhone } from "../lib/phone";
 import { sendText } from "../wa/send";
 import { matchArea } from "./onboarding";

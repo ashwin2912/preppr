@@ -1,5 +1,5 @@
 import { and, eq, gte } from "drizzle-orm";
-import type { Config } from "../config";
+import type { Config } from "../modules/kitchen/ctx";
 import type { Q } from "../db/client";
 import { customers, messages, orders, type Customer, type Menu, type Order } from "../db/schema";
 import { formatClock, formatDay, zonedInstant } from "../lib/time";
