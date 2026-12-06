@@ -148,10 +148,25 @@ export class FakeLlm implements Llm {
 let msgSeq = 0;
 
 export async function harness(
-  opts: { start?: Date; llm?: Llm; printOutbound?: boolean; db?: DB; concurrency?: number; sheets?: SheetSink; env?: Record<string, string> } = {},
+  opts: {
+    start?: Date;
+    llm?: Llm;
+    printOutbound?: boolean;
+    db?: DB;
+    concurrency?: number;
+    sheets?: SheetSink;
+    env?: Record<string, string>;
+    /** Exactly these modules (MODULES=). Default: kitchen, plus shopify when its env is passed. Without kitchen, its settings are dropped. */
+    modules?: string[];
+  } = {},
 ) {
   const start = opts.start ?? new Date("2026-10-19T12:00:00Z"); // Mon 8:00 AM ET
-  const cfg = loadConfig({ ...testEnv, ...opts.env } as unknown as NodeJS.ProcessEnv);
+  const base: Record<string, string | undefined> = { ...testEnv };
+  if (opts.modules && !opts.modules.includes("kitchen")) {
+    delete base.OWNER_NUMBERS;
+    delete base.AREAS;
+  }
+  const cfg = loadConfig({ ...base, ...opts.env, ...(opts.modules ? { MODULES: opts.modules.join(",") } : {}) } as unknown as NodeJS.ProcessEnv);
   const db: DB = opts.db ?? (await connectPglite());
   const wa = new DryRunWaClient(opts.printOutbound ?? false);
   const fake = new FakeLlm();
