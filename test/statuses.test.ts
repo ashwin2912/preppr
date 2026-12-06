@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { outbox, waStatuses } from "../src/db/schema";
-import { setErrorSink } from "../src/lib/log";
-import { runCutoff } from "../src/jobs/cutoff";
-import { runWatchdog } from "../src/jobs/watchdog";
+import { outbox, waStatuses } from "../src/core/db/schema";
+import { setErrorSink } from "../src/core/lib/log";
+import { runCutoff } from "../src/modules/kitchen/jobs/cutoff";
+import { runWatchdog } from "../src/core/jobs/watchdog";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

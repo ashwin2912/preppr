@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customers, menus, orders, products } from "../src/db/schema";
-import { prepTotals } from "../src/domain/prep";
-import { saveRoutes } from "../src/flows/routes";
-import { parseRouteLines } from "../src/domain/routes";
-import { productFromForm } from "../src/admin/kitchen";
+import { customers, menus, orders, products } from "../src/modules/kitchen/schema";
+import { prepTotals } from "../src/modules/kitchen/domain/prep";
+import { saveRoutes } from "../src/modules/kitchen/flows/routes";
+import { parseRouteLines } from "../src/modules/kitchen/domain/routes";
+import { productFromForm } from "../src/modules/kitchen/admin/kitchen";
 import { harness, OWNER } from "./helpers";
 
 type H = Awaited<ReturnType<typeof harness>>;

@@ -3,11 +3,11 @@
  * `pnpm test:parser`. Uses the model picked by llmFromEnv (.env is read).
  */
 import { describe, expect, it } from "vitest";
-import { priceLines } from "../src/domain/order";
-import { loadDotEnv } from "../src/lib/env";
-import { llmFromEnv } from "../src/llm";
-import { CONFIDENCE_MIN } from "../src/flows/customer";
-import type { InterpretInput } from "../src/llm/types";
+import { priceLines } from "../src/modules/kitchen/domain/order";
+import { loadDotEnv } from "../src/core/lib/env";
+import { llmFromEnv } from "../src/modules/kitchen/llm";
+import { CONFIDENCE_MIN } from "../src/modules/kitchen/flows/customer";
+import type { InterpretInput } from "../src/modules/kitchen/llm/types";
 import fixtures from "./fixtures/orders.json";
 
 type Expect = {

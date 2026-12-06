@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { kv } from "../src/db/schema";
-import { setEnvLines } from "../src/lib/env";
-import { seal, unseal } from "../src/lib/sealed";
-import { readSignupToken, signSignupToken, type SignupRecord } from "../src/signup/routes";
-import { sign } from "../src/wa/signature";
+import { kv } from "../src/core/db/schema";
+import { setEnvLines } from "../src/core/lib/env";
+import { seal, unseal } from "../src/core/lib/sealed";
+import { readSignupToken, signSignupToken, type SignupRecord } from "../src/core/signup/routes";
+import { sign } from "../src/core/wa/signature";
 import { harness, OWNER } from "./helpers";
 
 type H = Awaited<ReturnType<typeof harness>>;

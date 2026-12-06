@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { menus, messages, products } from "../src/db/schema";
-import { cleanParsedProducts, parseProductLine, parseProductsText, resolvePicks } from "../src/domain/products";
+import { messages } from "../src/core/db/schema";
+import { menus, products } from "../src/modules/kitchen/schema";
+import { cleanParsedProducts, parseProductLine, parseProductsText, resolvePicks } from "../src/modules/kitchen/domain/products";
 import { harness, OWNER } from "./helpers";
 
 const FORM = { ORDER_CHANNEL: "page", OWNER_ONLY: "1" };

@@ -1,13 +1,13 @@
-import { createApp } from "../src/app";
+import { createApp } from "../src/core/app";
 import { loadConfig } from "../src/modules";
-import { connectPglite, type DB } from "../src/db/client";
-import { matchItem } from "../src/domain/order";
-import type { InterpretInput, Interpretation, Llm, OwnerAction, OwnerInterpretInput, ParsedMenu, ParsedProducts } from "../src/llm/types";
-import type { SheetSink } from "../src/sheets/client";
-import { DryRunWaClient } from "../src/wa/client";
-import { sign } from "../src/wa/signature";
-import { D360_SECRET_HEADER } from "../src/wa/provider/d360";
-import type { Outbound } from "../src/wa/types";
+import { connectPglite, type DB } from "../src/core/db/client";
+import { matchItem } from "../src/modules/kitchen/domain/order";
+import type { InterpretInput, Interpretation, Llm, OwnerAction, OwnerInterpretInput, ParsedMenu, ParsedProducts } from "../src/modules/kitchen/llm/types";
+import type { SheetSink } from "../src/modules/kitchen/sheets/client";
+import { DryRunWaClient } from "../src/core/wa/client";
+import { sign } from "../src/core/wa/signature";
+import { D360_SECRET_HEADER } from "../src/core/wa/provider/d360";
+import type { Outbound } from "../src/core/wa/types";
 
 export const OWNER = "+12015550100";
 export const BOT = "+12015550199";

@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customers, messages, orders, outbox } from "../src/db/schema";
-import { runCutoff } from "../src/jobs/cutoff";
+import { messages, outbox } from "../src/core/db/schema";
+import { customers, orders } from "../src/modules/kitchen/schema";
+import { runCutoff } from "../src/modules/kitchen/jobs/cutoff";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

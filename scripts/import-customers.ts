@@ -8,8 +8,8 @@
  * existing values, so it's safe to run again after the owner adds contacts.
  */
 import { readFileSync } from "node:fs";
-import { connectPostgres } from "../src/db/client";
-import { importCustomers, parseContactsVcf, parseCustomersCsv } from "../src/domain/importCustomers";
+import { connectPostgres } from "../src/core/db/client";
+import { importCustomers, parseContactsVcf, parseCustomersCsv } from "../src/modules/kitchen/domain/importCustomers";
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));

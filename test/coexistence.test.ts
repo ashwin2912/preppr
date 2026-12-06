@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/modules";
-import { customers, messages, waContacts } from "../src/db/schema";
+import { messages, waContacts } from "../src/core/db/schema";
+import { customers } from "../src/modules/kitchen/schema";
 import { BOT, harness, OWNER, testEnv } from "./helpers";
 
 const ALICE = "+12015550001";

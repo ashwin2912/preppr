@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/modules";
-import { customers, outbox, rawWebhooks } from "../src/db/schema";
-import { shopifySign } from "../src/shopify/orderAlert";
-import { botOff } from "../src/wa/send";
+import { outbox, rawWebhooks } from "../src/core/db/schema";
+import { customers } from "../src/modules/kitchen/schema";
+import { shopifySign } from "../src/modules/shopify/orderAlert";
+import { botOff } from "../src/core/wa/send";
 import { harness, OWNER, testEnv } from "./helpers";
 
 const A = "+12015550111";

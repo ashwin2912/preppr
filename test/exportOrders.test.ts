@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseChatExport } from "../src/domain/chatExport";
+import { parseChatExport } from "../src/modules/kitchen/domain/chatExport";
 import {
   csvCell,
   daySummary,
@@ -10,7 +10,7 @@ import {
   ordersCsv,
   parseMenuText,
   type ExportChat,
-} from "../src/domain/exportOrders";
+} from "../src/modules/kitchen/domain/exportOrders";
 import { FakeLlm } from "./helpers";
 
 const MENU = "Fri menu 🍛\nDal Makhani $6\nJeera Rice $4\nRoti $1\nOrder by 10:30";

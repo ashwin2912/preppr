@@ -1,8 +1,8 @@
-import type { CoreConfig } from "../../config";
-import type { Ctx as CoreCtx } from "../../ctx";
-import type { DB } from "../../db/client";
-import type { Llm } from "../../llm/types";
-import type { SheetSink } from "../../sheets/client";
+import type { CoreConfig } from "../../core/config";
+import type { Ctx as CoreCtx } from "../../core/ctx";
+import type { DB } from "../../core/db/client";
+import type { Llm } from "./llm/types";
+import type { SheetSink } from "./sheets/client";
 import type { KitchenConfig } from "./config";
 
 /** Core settings plus the kitchen's. */

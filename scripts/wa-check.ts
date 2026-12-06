@@ -5,10 +5,10 @@
  *   pnpm wa:check
  */
 import { loadConfig } from "../src/modules";
-import { connectPostgres } from "../src/db/client";
-import { loadDotEnv } from "../src/lib/env";
-import { formatChecks, runChecks } from "../src/ops/checks";
-import { createProvider } from "../src/wa/provider";
+import { connectPostgres } from "../src/core/db/client";
+import { loadDotEnv } from "../src/core/lib/env";
+import { formatChecks, runChecks } from "../src/core/ops/checks";
+import { createProvider } from "../src/core/wa/provider";
 
 loadDotEnv();
 const cfg = loadConfig();

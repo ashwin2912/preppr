@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customers, orders } from "../src/db/schema";
-import { formatRouteLines, groupByRoute, matchRoute, parseRouteLines, routeFor } from "../src/domain/routes";
-import { saveRoutes } from "../src/flows/routes";
+import { customers, orders } from "../src/modules/kitchen/schema";
+import { formatRouteLines, groupByRoute, matchRoute, parseRouteLines, routeFor } from "../src/modules/kitchen/domain/routes";
+import { saveRoutes } from "../src/modules/kitchen/flows/routes";
 import { harness, OWNER } from "./helpers";
 
 const ROUTES = parseRouteLines("North: 08817, 08820, Edison\nSouth: 08854, Piscataway\nCity").routes;

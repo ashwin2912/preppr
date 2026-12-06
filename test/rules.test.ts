@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ruleInterpret } from "../src/llm/rules";
-import type { InterpretInput } from "../src/llm/types";
+import { ruleInterpret } from "../src/modules/kitchen/llm/rules";
+import type { InterpretInput } from "../src/modules/kitchen/llm/types";
 import fixtures from "./fixtures/orders.json";
 
 const MENU = fixtures.menu;

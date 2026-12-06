@@ -10,7 +10,7 @@
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { anonymize, guessOwner, parseChatExport } from "../src/domain/chatExport";
+import { anonymize, guessOwner, parseChatExport } from "../src/modules/kitchen/domain/chatExport";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {

@@ -15,8 +15,8 @@ import { backupRoot, findBackup, OwnerError, openBackup, withTempDir } from "../
 import { WrongPassword } from "../src/backup/crypto";
 import { keychainPassword, saveKeychainPassword } from "../src/backup/keychain";
 import { openWithMac, runCheck, runOrders, type RunDeps } from "../src/backup/run";
-import { loadDotEnv } from "../src/lib/env";
-import { llmFromEnv } from "../src/llm";
+import { loadDotEnv } from "../src/core/lib/env";
+import { llmFromEnv } from "../src/modules/kitchen/llm";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {

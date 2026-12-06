@@ -13,11 +13,11 @@
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { MenuItem } from "../src/db/schema";
-import { guessOwner, parseChatExport } from "../src/domain/chatExport";
-import { daySummary, detectDateOrder, extractOrders, findMenuTexts, ordersCsv, parseMenuText, type ExportChat } from "../src/domain/exportOrders";
-import { loadDotEnv } from "../src/lib/env";
-import { llmFromEnv } from "../src/llm";
+import type { MenuItem } from "../src/modules/kitchen/schema";
+import { guessOwner, parseChatExport } from "../src/modules/kitchen/domain/chatExport";
+import { daySummary, detectDateOrder, extractOrders, findMenuTexts, ordersCsv, parseMenuText, type ExportChat } from "../src/modules/kitchen/domain/exportOrders";
+import { loadDotEnv } from "../src/core/lib/env";
+import { llmFromEnv } from "../src/modules/kitchen/llm";
 
 loadDotEnv();
 const args = process.argv.slice(2);

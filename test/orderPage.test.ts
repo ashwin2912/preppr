@@ -1,10 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customerDevices, customers, menus, orders } from "../src/db/schema";
-import { linesFromForm, maskAddress, maskName } from "../src/domain/orderPage";
-import { keepItemIds } from "../src/domain/products";
-import { upsertMenu } from "../src/flows/menuDraft";
-import { rateLimiter } from "../src/lib/rateLimit";
+import { customerDevices, customers, menus, orders } from "../src/modules/kitchen/schema";
+import { linesFromForm, maskAddress, maskName } from "../src/modules/kitchen/domain/orderPage";
+import { keepItemIds } from "../src/modules/kitchen/domain/products";
+import { upsertMenu } from "../src/modules/kitchen/flows/menuDraft";
+import { rateLimiter } from "../src/core/lib/rateLimit";
 import { harness, OWNER } from "./helpers";
 
 type H = Awaited<ReturnType<typeof harness>>;

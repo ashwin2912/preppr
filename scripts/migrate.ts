@@ -1,4 +1,4 @@
-import { connectPostgres } from "../src/db/client";
+import { connectPostgres } from "../src/core/db/client";
 
 if (!process.env.DATABASE_URL) {
   console.error("Set DATABASE_URL");

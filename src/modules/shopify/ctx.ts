@@ -1,6 +1,6 @@
-import type { CoreConfig } from "../../config";
-import type { Ctx as CoreCtx } from "../../ctx";
-import type { DB } from "../../db/client";
+import type { CoreConfig } from "../../core/config";
+import type { Ctx as CoreCtx } from "../../core/ctx";
+import type { DB } from "../../core/db/client";
 import type { ShopifyConfig } from "./config";
 
 /** Core settings plus the store's. */

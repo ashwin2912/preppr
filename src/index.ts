@@ -1,14 +1,14 @@
 import { serve } from "@hono/node-server";
-import { createApp } from "./app";
+import { createApp } from "./core/app";
 import { loadConfig } from "./modules";
-import { connectPglite, connectPostgres } from "./db/client";
-import { log } from "./lib/log";
-import { loadDotEnv } from "./lib/env";
-import { llmFromEnv } from "./llm";
-import { flushSentry, initSentry } from "./lib/sentry";
-import { GoogleSheetSink } from "./sheets/client";
-import { DryRunWaClient } from "./wa/client";
-import { createProvider } from "./wa/provider";
+import { connectPglite, connectPostgres } from "./core/db/client";
+import { log } from "./core/lib/log";
+import { loadDotEnv } from "./core/lib/env";
+import { llmFromEnv } from "./modules/kitchen/llm";
+import { flushSentry, initSentry } from "./core/lib/sentry";
+import { GoogleSheetSink } from "./modules/kitchen/sheets/client";
+import { DryRunWaClient } from "./core/wa/client";
+import { createProvider } from "./core/wa/provider";
 
 loadDotEnv();
 const cfg = loadConfig();

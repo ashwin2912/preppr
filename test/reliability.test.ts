@@ -1,15 +1,15 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import { inbox, messages, outbox } from "../src/db/schema";
-import { RATE_LIMIT } from "../src/flows/router";
-import { claimInbox, LEASE_MS } from "../src/jobs/queue";
-import { WaSendError } from "../src/wa/client";
+import { inbox, messages, outbox } from "../src/core/db/schema";
+import { RATE_LIMIT } from "../src/core/inbound/router";
+import { claimInbox, LEASE_MS } from "../src/core/jobs/queue";
+import { WaSendError } from "../src/core/wa/client";
 import { harness, OWNER } from "./helpers";
 
 // Lets a test make customer handling throw, as a DB blip would.
 const boom = vi.hoisted(() => ({ on: false }));
-vi.mock("../src/flows/customer", async (orig) => {
-  const m = await orig<typeof import("../src/flows/customer")>();
+vi.mock("../src/modules/kitchen/flows/customer", async (orig) => {
+  const m = await orig<typeof import("../src/modules/kitchen/flows/customer")>();
   return {
     ...m,
     handleCustomer: async (...a: Parameters<typeof m.handleCustomer>) => {

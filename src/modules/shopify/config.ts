@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { CoreConfig } from "../../config";
-import { normalizePhone } from "../../lib/phone";
+import type { CoreConfig } from "../../core/config";
+import { normalizePhone } from "../../core/lib/phone";
 
 const ShopifyEnv = z.object({
   SHOPIFY_SHOP: z.string().default(""),

@@ -7,8 +7,8 @@
  *   pnpm wa:templates:sync
  */
 import { loadConfig } from "../src/modules";
-import { loadDotEnv } from "../src/lib/env";
-import { createProvider } from "../src/wa/provider";
+import { loadDotEnv } from "../src/core/lib/env";
+import { createProvider } from "../src/core/wa/provider";
 
 loadDotEnv();
 const cfg = loadConfig();

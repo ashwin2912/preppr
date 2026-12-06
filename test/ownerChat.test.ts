@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { menus, products } from "../src/db/schema";
-import { runMenuNudge } from "../src/jobs/menuNudge";
+import { menus, products } from "../src/modules/kitchen/schema";
+import { runMenuNudge } from "../src/modules/kitchen/jobs/menuNudge";
 import { harness, OWNER } from "./helpers";
 
 const FORM = { ORDER_CHANNEL: "page", OWNER_ONLY: "1" };

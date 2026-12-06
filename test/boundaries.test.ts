@@ -52,8 +52,7 @@ describe("module boundaries", () => {
     expect(bad).toEqual([]);
   });
 
-  // Expected to fail until the files move (step 5 of the split).
-  it.fails("all shared code lives in src/core and src/modules", () => {
+  it("all shared code lives in src/core and src/modules", () => {
     // Only the entry point, the module list and the Mac backup tool sit outside.
     const allowed = new Set(["index.ts", "backup"]);
     const extra = readdirSync(SRC).filter((f) => !allowed.has(f) && f !== "core" && f !== "modules");

@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/modules";
-import { connectPglite } from "../src/db/client";
-import { customers } from "../src/db/schema";
-import { buildMenu } from "../src/domain/menu";
-import { importCustomers, parseCustomersCsv } from "../src/domain/importCustomers";
-import { orderTotal, priceLines, remapLines } from "../src/domain/order";
-import { normalizePhone } from "../src/lib/phone";
-import { extractJson, OpenAiCompatLlm } from "../src/llm/openai-compat";
-import { parseClock, resolveMenuDate } from "../src/lib/time";
-import { splitText } from "../src/wa/send";
-import { sign, verifySignature } from "../src/wa/signature";
+import { connectPglite } from "../src/core/db/client";
+import { customers } from "../src/modules/kitchen/schema";
+import { buildMenu } from "../src/modules/kitchen/domain/menu";
+import { importCustomers, parseCustomersCsv } from "../src/modules/kitchen/domain/importCustomers";
+import { orderTotal, priceLines, remapLines } from "../src/modules/kitchen/domain/order";
+import { normalizePhone } from "../src/core/lib/phone";
+import { extractJson, OpenAiCompatLlm } from "../src/modules/kitchen/llm/openai-compat";
+import { parseClock, resolveMenuDate } from "../src/core/lib/time";
+import { splitText } from "../src/core/wa/send";
+import { sign, verifySignature } from "../src/core/wa/signature";
 import { testEnv } from "./helpers";
 
 const cfg = loadConfig(testEnv as unknown as NodeJS.ProcessEnv);
@@ -199,7 +199,7 @@ describe("OpenAI-compatible parser", () => {
 
 describe("contacts (.vcf) import", () => {
   it("imports every number on each card under its name", async () => {
-    const { parseContactsVcf } = await import("../src/domain/importCustomers");
+    const { parseContactsVcf } = await import("../src/modules/kitchen/domain/importCustomers");
     const vcf = [
       "BEGIN:VCARD", "VERSION:3.0", "FN:Priya Shah", "TEL;type=CELL:(201) 555-0001", "item1.TEL:+1 201 555 0002", "END:VCARD",
       "BEGIN:VCARD", "VERSION:3.0", "N:Kumar;Rahul;;;", "TEL;TYPE=cell:2015550003", "END:VCARD",
@@ -218,7 +218,7 @@ describe("contacts (.vcf) import", () => {
 
 describe("WhatsApp chat export", () => {
   it("parses iOS and Android exports, multi-line messages, and skips system/media lines", async () => {
-    const { parseChatExport } = await import("../src/domain/chatExport");
+    const { parseChatExport } = await import("../src/modules/kitchen/domain/chatExport");
     const ios = [
       "[10/20/26, 8:01:12 AM] Tiffin Kitchen: ‎Messages and calls are end-to-end encrypted.",
       "[10/20/26, 8:14:02 AM] Priya: 2 dal",
@@ -244,7 +244,7 @@ describe("WhatsApp chat export", () => {
   });
 
   it("guesses the kitchen account and masks personal details", async () => {
-    const { anonymize, guessOwner } = await import("../src/domain/chatExport");
+    const { anonymize, guessOwner } = await import("../src/modules/kitchen/domain/chatExport");
     const k = (a: string) => ({ at: "", author: a, text: "x" });
     expect(guessOwner([[k("Kitchen"), k("Priya")], [k("Kitchen"), k("Rahul")]])).toBe("Kitchen");
     expect(anonymize("Hi it's Priya Shah, call me on (201) 555-0101 or p@x.com", ["Priya Shah"])).toBe(

@@ -2,9 +2,9 @@
  * Messages from WhatsApp's iPhone database (ChatStorage.sqlite, Core Data),
  * turned into order inputs. Only plain text messages in 1:1 and group chats.
  */
-import type { OrderInput } from "../domain/exportOrders";
-import { normalizePhone } from "../lib/phone";
-import { addDays, localDate } from "../lib/time";
+import type { OrderInput } from "../modules/kitchen/domain/exportOrders";
+import { normalizePhone } from "../core/lib/phone";
+import { addDays, localDate } from "../core/lib/time";
 import { OwnerError } from "./backup";
 import type { Db } from "./sqlite";
 

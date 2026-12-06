@@ -14,8 +14,8 @@ vi.mock("@sentry/node", () => ({
     }),
 }));
 
-import { log, setErrorSink } from "../src/lib/log";
-import { initSentry } from "../src/lib/sentry";
+import { log, setErrorSink } from "../src/core/lib/log";
+import { initSentry } from "../src/core/lib/sentry";
 
 describe("Sentry error sink", () => {
   it("sends log.error to Sentry with the alert tag, without message text", () => {

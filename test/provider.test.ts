@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/modules";
-import { WaSendError } from "../src/wa/client";
-import { classifySendError } from "../src/wa/errors";
-import { createProvider, verifyInbound } from "../src/wa/provider";
-import { D360Provider, d360Base } from "../src/wa/provider/d360";
-import { menuTemplateDef, templateBody } from "../src/wa/provider/types";
-import { sign } from "../src/wa/signature";
+import { WaSendError } from "../src/core/wa/client";
+import { classifySendError } from "../src/core/wa/errors";
+import { createProvider, verifyInbound } from "../src/core/wa/provider";
+import { D360Provider, d360Base } from "../src/core/wa/provider/d360";
+import { templateBody } from "../src/core/wa/provider/types";
+import { menuTemplateDef } from "../src/modules/kitchen/templates";
+import { sign } from "../src/core/wa/signature";
 import { testEnv } from "./helpers";
 
 type Call = { url: string; init: RequestInit };
@@ -121,7 +122,7 @@ describe("classifySendError", () => {
 
 describe("ops checks", () => {
   it("rejects webhook URLs 360dialog won't accept", async () => {
-    const { webhookUrlProblem } = await import("../src/ops/checks");
+    const { webhookUrlProblem } = await import("../src/core/ops/checks");
     expect(webhookUrlProblem("https://wa.kitchen.com/webhooks/whatsapp")).toBeNull();
     expect(webhookUrlProblem("https://wa.kitchen.com:8443/webhooks/whatsapp")).toMatch(/port/);
     expect(webhookUrlProblem("https://wa.kitchen.com/webhooks/what_sapp")).toMatch(/_/);
@@ -129,9 +130,9 @@ describe("ops checks", () => {
   });
 
   it("wa:check is green against a healthy sandbox and says why when not", async () => {
-    const { runChecks } = await import("../src/ops/checks");
-    const { connectPglite } = await import("../src/db/client");
-    const { rawWebhooks } = await import("../src/db/schema");
+    const { runChecks } = await import("../src/core/ops/checks");
+    const { connectPglite } = await import("../src/core/db/client");
+    const { rawWebhooks } = await import("../src/core/db/schema");
     const cfg = loadConfig({ ...testEnv, WA_PROVIDER: "d360", WA_WEBHOOK_SECRET: "s", WA_API_URL: "https://waba-sandbox.360dialog.io" } as unknown as NodeJS.ProcessEnv);
     const db = await connectPglite();
     const hook = { url: "https://preppr.test/webhooks/whatsapp", headers: { "X-Preppr-Secret": "s" } };

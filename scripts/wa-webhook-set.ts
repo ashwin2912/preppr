@@ -9,10 +9,10 @@
  * webhook in the app dashboard instead.
  */
 import { loadConfig } from "../src/modules";
-import { loadDotEnv } from "../src/lib/env";
-import { webhookMatches, webhookUrlFor, webhookUrlProblem } from "../src/ops/checks";
-import { createProvider } from "../src/wa/provider";
-import { D360_SECRET_HEADER } from "../src/wa/provider/d360";
+import { loadDotEnv } from "../src/core/lib/env";
+import { webhookMatches, webhookUrlFor, webhookUrlProblem } from "../src/core/ops/checks";
+import { createProvider } from "../src/core/wa/provider";
+import { D360_SECRET_HEADER } from "../src/core/wa/provider/d360";
 
 loadDotEnv();
 const cfg = loadConfig();

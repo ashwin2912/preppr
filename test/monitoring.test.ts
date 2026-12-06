@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { inbox } from "../src/db/schema";
-import { setErrorSink } from "../src/lib/log";
-import { runWatchdog } from "../src/jobs/watchdog";
-import { runCutoff } from "../src/jobs/cutoff";
+import { inbox } from "../src/core/db/schema";
+import { setErrorSink } from "../src/core/lib/log";
+import { runWatchdog } from "../src/core/jobs/watchdog";
+import { runCutoff } from "../src/modules/kitchen/jobs/cutoff";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

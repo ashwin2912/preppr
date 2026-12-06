@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { customers } from "../src/db/schema";
-import { LINK_TTL_MS, signViewerToken, verifyViewerToken } from "../src/admin/auth";
-import { esc } from "../src/admin/routes";
-import { WaSendError } from "../src/wa/client";
+import { customers } from "../src/modules/kitchen/schema";
+import { LINK_TTL_MS, signViewerToken, verifyViewerToken } from "../src/core/web/auth";
+import { esc } from "../src/modules/kitchen/admin/routes";
+import { WaSendError } from "../src/core/wa/client";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

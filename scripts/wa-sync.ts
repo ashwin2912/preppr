@@ -15,13 +15,13 @@
 import { readFileSync } from "node:fs";
 import { inArray } from "drizzle-orm";
 import { loadConfig } from "../src/modules";
-import { connectPostgres } from "../src/db/client";
-import { rawWebhooks } from "../src/db/schema";
-import { loadDotEnv } from "../src/lib/env";
-import { applyEvents } from "../src/flows/router";
-import { DryRunWaClient } from "../src/wa/client";
-import { normalizeFile, normalizeInbound, type InboundEvent } from "../src/wa/normalize";
-import { skipUnderD360 } from "../src/wa/provider";
+import { connectPostgres } from "../src/core/db/client";
+import { rawWebhooks } from "../src/core/db/schema";
+import { loadDotEnv } from "../src/core/lib/env";
+import { applyEvents } from "../src/core/inbound/router";
+import { DryRunWaClient } from "../src/core/wa/client";
+import { normalizeFile, normalizeInbound, type InboundEvent } from "../src/core/wa/normalize";
+import { skipUnderD360 } from "../src/core/wa/provider";
 
 loadDotEnv();
 const cfg = loadConfig();

@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { customers, messages, payments } from "../src/db/schema";
-import { balance, parseAmount, parseMethod } from "../src/domain/ledger";
+import { messages } from "../src/core/db/schema";
+import { customers, payments } from "../src/modules/kitchen/schema";
+import { balance, parseAmount, parseMethod } from "../src/modules/kitchen/domain/ledger";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

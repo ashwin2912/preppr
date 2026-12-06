@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ruleOwner } from "../src/domain/ownerRules";
+import { ruleOwner } from "../src/modules/kitchen/domain/ownerRules";
 
 describe("owner chat rules (strict)", () => {
   it.each([

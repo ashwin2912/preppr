@@ -1,10 +1,10 @@
-import type { Module } from "../../module";
-import { handleStore } from "../../shopify/orderAlert";
-import { registerShopify } from "../../shopify/routes";
-import { storeTemplateDef } from "../../wa/provider/types";
+import type { Module } from "../../core/module";
+import { handleStore } from "./orderAlert";
+import { registerShopify } from "./routes";
+import { storeTemplateDef } from "./templates";
 import { shopifyConfig } from "./config";
 import { shopifyCtx, shopifyDeps, type Config } from "./ctx";
-import type { CoreConfig } from "../../config";
+import type { CoreConfig } from "../../core/config";
 
 // Only called while the module is on, so its settings are there.
 const store = (cfg: CoreConfig) => (cfg as Config).shopify;

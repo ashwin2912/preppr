@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
-import { customers, inbox, messages, rawWebhooks, waContacts, waStatuses } from "../src/db/schema";
-import { setErrorSink } from "../src/lib/log";
-import { applyEvents } from "../src/flows/router";
-import { detectShape, normalizeFile, normalizeInbound } from "../src/wa/normalize";
+import { inbox, messages, rawWebhooks, waContacts, waStatuses } from "../src/core/db/schema";
+import { customers } from "../src/modules/kitchen/schema";
+import { setErrorSink } from "../src/core/lib/log";
+import { applyEvents } from "../src/core/inbound/router";
+import { detectShape, normalizeFile, normalizeInbound } from "../src/core/wa/normalize";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

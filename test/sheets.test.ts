@@ -1,7 +1,7 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { syncSheets } from "../src/jobs/sheetSync";
-import { FakeSheetSink, GoogleSheetSink } from "../src/sheets/client";
+import { syncSheets } from "../src/modules/kitchen/jobs/sheetSync";
+import { FakeSheetSink, GoogleSheetSink } from "../src/modules/kitchen/sheets/client";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

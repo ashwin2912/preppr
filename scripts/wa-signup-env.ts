@@ -13,10 +13,10 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { desc, like } from "drizzle-orm";
 import { loadConfig } from "../src/modules";
-import { connectPostgres } from "../src/db/client";
-import { kv } from "../src/db/schema";
-import { loadDotEnv, setEnvLines } from "../src/lib/env";
-import { readSignupToken, type SignupRecord } from "../src/signup/routes";
+import { connectPostgres } from "../src/core/db/client";
+import { kv } from "../src/core/db/schema";
+import { loadDotEnv, setEnvLines } from "../src/core/lib/env";
+import { readSignupToken, type SignupRecord } from "../src/core/signup/routes";
 
 loadDotEnv();
 const args = process.argv.slice(2);

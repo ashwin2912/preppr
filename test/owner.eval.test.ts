@@ -3,9 +3,9 @@
  * `pnpm test:owner`. Uses the model picked by llmFromEnv (.env is read).
  */
 import { describe, expect, it } from "vitest";
-import { cleanParsedProducts } from "../src/domain/products";
-import { loadDotEnv } from "../src/lib/env";
-import { llmFromEnv } from "../src/llm";
+import { cleanParsedProducts } from "../src/modules/kitchen/domain/products";
+import { loadDotEnv } from "../src/core/lib/env";
+import { llmFromEnv } from "../src/modules/kitchen/llm";
 import fixtures from "./fixtures/owner-messages.json";
 
 type Expect = {

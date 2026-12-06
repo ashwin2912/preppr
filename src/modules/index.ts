@@ -1,5 +1,5 @@
-import { loadConfig as loadWithModules } from "../config";
-import type { Module } from "../module";
+import { loadConfig as loadWithModules } from "../core/config";
+import type { Module } from "../core/module";
 import { kitchenModule } from "./kitchen";
 import type { KitchenConfig } from "./kitchen/config";
 import { shopifyModule } from "./shopify";

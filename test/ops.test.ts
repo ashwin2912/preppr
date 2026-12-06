@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { outbox } from "../src/db/schema";
-import { runWatchdog } from "../src/jobs/watchdog";
+import { outbox } from "../src/core/db/schema";
+import { runWatchdog } from "../src/core/jobs/watchdog";
 import { harness, OWNER } from "./helpers";
 
 const ALICE = "+12015550001";

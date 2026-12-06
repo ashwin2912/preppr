@@ -8,9 +8,9 @@
  *
  * Reads .env if present.
  */
-import { runCutoff } from "../src/jobs/cutoff";
-import { loadDotEnv } from "../src/lib/env";
-import { llmFromEnv } from "../src/llm";
+import { runCutoff } from "../src/modules/kitchen/jobs/cutoff";
+import { loadDotEnv } from "../src/core/lib/env";
+import { llmFromEnv } from "../src/modules/kitchen/llm";
 import { harness, OWNER } from "../test/helpers";
 
 loadDotEnv();
