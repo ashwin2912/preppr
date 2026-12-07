@@ -85,6 +85,7 @@ Neon Postgres (`src/core/db/schema.ts` for messaging tables, `src/modules/kitche
 | [`coexistence-setup.md`](coexistence-setup.md) | Bot on the owner's own number (next) |
 | [`order-page.md`](order-page.md) | The `/order` web page (built, off) |
 | [`shopify-alerts.md`](shopify-alerts.md) | New-order alerts for a Shopify store's staff (built, not deployed) |
+| [`shopify-deploy.md`](shopify-deploy.md) | Runbook: the store-only copy (own service, database, number) |
 | [`deploy.md`](deploy.md), [`runbook.md`](runbook.md), [`monitoring.md`](monitoring.md) | Deploy and operations |
 | [`deployment-plan.md`](deployment-plan.md), [`production-readiness.md`](production-readiness.md) | Longer-term plan and launch checklist |
 | [`360dialog.md`](360dialog.md), [`backup-orders.md`](backup-orders.md) | Provider and tool references |

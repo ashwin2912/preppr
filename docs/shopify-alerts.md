@@ -41,5 +41,5 @@ Shopify's "Send test notification" button may reuse one fake order number. If so
 2. The store completes any Meta checks, gets its display name approved, and adds a payment card.
 3. Get `store_new_order` approved on that store's account as "utility".
 4. Get each staff member's OK. Publish the updated `/privacy` page.
-5. Run a separate copy with its own database and secrets, and `OWNER_ONLY=1`. First check what happens to shopper messages on that number, and that the kitchen reminders and alarms stay quiet.
+5. Run a separate copy with its own database and secrets and `MODULES=shopify` (runbook: [`shopify-deploy.md`](shopify-deploy.md)). Shopper messages to that number get no reply, and no kitchen routes or jobs run.
 6. Check Meta's current message price, then place one real order.

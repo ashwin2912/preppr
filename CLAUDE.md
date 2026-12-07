@@ -76,6 +76,7 @@ Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `
 ## Docs
 
 - `docs/modules.md`: core + modules: the contract, routing, config, adding a module.
+- `docs/shopify-deploy.md`: runbook for a store-only copy (own Railway service, DB, number; `deploy/store.env.example`).
 - `docs/README.md`: start here: what's running for the kitchen now, where data lives, backlog.
 - `docs/360dialog.md`: verified 360dialog endpoints, envelopes, sandbox limits, differences from Meta.
 - `docs/deploy.md`: step-by-step go-live (prod compose, tunnel, Neon, wa:* scripts, cron, smoke test). `docs/runbook.md`: BOT OFF, webhook stopped, key rotated, history missing, restore, shadow → live.
