@@ -1,0 +1,12 @@
+# Render Blueprint: the kitchen copy (docs/deploy-render.md).
+# Settings are not in this file: add them in the dashboard (Environment > Add from .env).
+services:
+  - type: web
+    name: preppr-kitchen
+    runtime: docker
+    plan: free
+    region: ohio            # next to Neon (aws us-east-2)
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: false       # deploy on purpose, like `railway up` before
