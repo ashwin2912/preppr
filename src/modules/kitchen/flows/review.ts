@@ -67,7 +67,7 @@ export async function cmdReview(ctx: Ctx, phone: string) {
  * owner once per customer per day (handoffs already notified them).
  */
 export async function pingHeld(ctx: Ctx, phone: string, msgId: string) {
-  if (isStaff(ctx, phone) || (await effectiveMode(ctx)) !== "assist") return;
+  if ((await isStaff(ctx, phone)) || (await effectiveMode(ctx)) !== "assist") return;
   const held = await ctx.db
     .select({ id: outbox.id })
     .from(outbox)

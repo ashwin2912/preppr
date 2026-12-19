@@ -4,6 +4,7 @@ import { inbox, outbox, rawWebhooks, type InboxRow, type OutboxRow, type RawWebh
 
 export const LEASE_MS = 2 * 60 * 1000;
 
+/** Any table with `id` and `queueColumns()`. */
 type Queue = typeof inbox | typeof outbox | typeof rawWebhooks;
 
 // One advisory lock per queue serializes claiming across instances. Claims are a
@@ -17,11 +18,17 @@ const CLAIM_LOCK = { inbox: 7_401_001, outbox: 7_401_002, raw_webhooks: 7_401_00
  * twice at once. A row whose lease expired (worker crashed) is claimable again.
  */
 async function claim(db: DB, table: Queue, name: keyof typeof CLAIM_LOCK, key: string, now: Date, limit: number) {
+  return claimRows(db, table, { name, lock: CLAIM_LOCK[name], key }, now, limit);
+}
+
+/** The claim itself, also for a module's own queue table (its own lock number, and a lease longer than one attempt). */
+export async function claimRows(db: DB, table: Queue, q: { name: string; lock: number; key: string; leaseMs?: number }, now: Date, limit: number) {
+  const { name, key } = q;
   const t = sql.identifier(name);
   const k = sql.identifier(key);
-  const lease = new Date(now.getTime() + LEASE_MS);
+  const lease = new Date(now.getTime() + (q.leaseMs ?? LEASE_MS));
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${CLAIM_LOCK[name]})`);
+    await tx.execute(sql`select pg_advisory_xact_lock(${q.lock})`);
     return tx
       .update(table)
       .set({ status: "processing", lockedUntil: lease, attempts: sql`${table.attempts} + 1` })

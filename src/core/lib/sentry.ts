@@ -15,7 +15,10 @@ export function initSentry(dsn: string, environment = "production") {
     Sentry.withScope((scope) => {
       const alert = typeof fields.alert === "string" ? fields.alert : undefined;
       if (alert) scope.setTag("alert", alert);
-      scope.setFingerprint([message, alert ?? ""]);
+      // Several businesses in one process (src/host): one issue per business.
+      const business = typeof fields.business === "string" ? fields.business : undefined;
+      if (business) scope.setTag("business", business);
+      scope.setFingerprint([message, alert ?? "", ...(business ? [business] : [])]);
       scope.setExtras(Object.fromEntries(Object.entries(fields).filter(([k]) => !DROP.has(k))));
       if (typeof fields.stack === "string") {
         const err = new Error(`${message}: ${String(fields.error ?? "")}`);

@@ -197,6 +197,6 @@ export function loadConfig<T extends CoreConfig = CoreConfig>(env: NodeJS.Proces
     slices.push(slice);
     enabled.push(m);
   }
-  if (!enabled.length) throw new Error("No module is on: set OWNER_NUMBERS and AREAS (kitchen), or SHOPIFY_* and STORE_* (store alerts)");
+  if (!enabled.length) throw new Error("No module is on: set OWNER_NUMBERS and AREAS (kitchen), SHOPIFY_* and STORE_* (store alerts), OPS_OWNER_NUMBERS (team and shifts), or BRAIN_URL and BRAIN_SECRET (brain)");
   return Object.assign({}, core, ...slices, { modules: enabled }) as T;
 }

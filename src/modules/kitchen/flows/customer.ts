@@ -210,6 +210,8 @@ async function answerQuestion(ctx: Ctx, msg: Incoming, customer: Customer, menu:
   } else if (!menu && topic !== "other") {
     await closedReply(ctx, customer.phone);
   } else {
+    // With a brain connected, it answers what isn't about orders; else a person does.
+    if (await ctx.passOn?.(msg)) return;
     await handoff(ctx, customer, msg, "Question the bot can't answer");
   }
 }

@@ -31,8 +31,8 @@ export const kitchenModule: Module = {
   config: kitchenConfig,
   staffPhones: (cfg) => kitchenCfg(cfg).ownerNumbers,
   owners: (cfg) => kitchenCfg(cfg).ownerNumbers,
-  rateLimitExempt: (cfg, phone) => kitchenCfg(cfg).ownerNumbers.includes(phone),
-  claims: (cfg, phone) => kitchenCfg(cfg).ownerNumbers.includes(phone),
+  rateLimitExempt: (ctx, phone) => kitchenCfg(ctx.cfg).ownerNumbers.includes(phone),
+  claims: (ctx, phone) => kitchenCfg(ctx.cfg).ownerNumbers.includes(phone),
   fallback: true,
 
   async handle(core, msg, info) {

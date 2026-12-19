@@ -5,7 +5,7 @@ import { errFields, log } from "../lib/log";
 import { WaSendError } from "../wa/client";
 import { claimInbox, claimOutbox, claimRawWebhooks } from "./queue";
 import { runWatchdog } from "./watchdog";
-import { modulesOf, type Periodic as ModulePeriodic } from "../module";
+import { modulesOf, type Lane, type Periodic as ModulePeriodic } from "../module";
 
 /** Delay before attempt n+1, indexed by attempts so far. Past the end: give up. */
 export const INBOX_BACKOFF_MS = [5_000, 30_000];
@@ -30,18 +30,18 @@ export function createWorker(deps: Deps, opts: WorkerOptions = {}) {
   const concurrency = opts.concurrency ?? 5;
   const pollMs = opts.pollMs ?? 1000;
   let running = false;
-  let loop: Promise<void> | null = null;
-  let wake: (() => void) | null = null;
-  let kicked = false;
+  let loops: Promise<void>[] = [];
+  /** One per running loop: wakes it from its idle wait. */
+  const wakers = new Set<() => void>();
 
   const periodic: Periodic[] = [];
   const kick = () => {
-    kicked = true;
-    wake?.();
+    for (const w of wakers) w();
   };
   const d: Deps = { ...deps, kick };
   periodic.push({ name: "watchdog", everyMs: WATCHDOG_MS, run: async () => void (await runWatchdog(d)), last: 0 });
   for (const m of modulesOf(d.cfg)) for (const p of m.periodic?.(d) ?? []) periodic.push({ ...p, last: 0 });
+  const lanes: Lane[] = modulesOf(d.cfg).flatMap((m) => m.lanes?.(d) ?? []);
 
   async function runPeriodic() {
     const t = Date.now();
@@ -146,40 +146,70 @@ export function createWorker(deps: Deps, opts: WorkerOptions = {}) {
 
   /** Process until nothing is due (tests, simulator). */
   async function drain() {
-    while ((await tick()) > 0);
+    for (;;) {
+      let n = await tick();
+      for (const l of lanes) {
+        n += await l.tick();
+        await l.idle();
+      }
+      if (n === 0) return;
+    }
   }
+
+  /** Run `round` until stopped: again at once while there's work, else after a kick or `pollMs`. */
+  async function runLoop(round: () => Promise<number>) {
+    let kicked = false;
+    let wake: (() => void) | null = null;
+    const waker = () => {
+      kicked = true;
+      wake?.();
+    };
+    wakers.add(waker);
+    while (running) {
+      kicked = false;
+      const n = await round();
+      if (n === 0 && running && !kicked)
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, pollMs);
+          wake = () => {
+            clearTimeout(t);
+            resolve();
+          };
+        });
+      wake = null;
+    }
+    wakers.delete(waker);
+  }
+
+  const safely = (name: string, tick: () => Promise<number>) => async () => {
+    try {
+      return await tick();
+    } catch (e) {
+      log.error(`${name} tick failed`, errFields(e));
+      return 0;
+    }
+  };
 
   function start() {
     if (running) return;
     running = true;
-    loop = (async () => {
-      while (running) {
-        let n = 0;
-        kicked = false;
-        try {
-          n = await tick();
-        } catch (e) {
-          log.error("worker tick failed", errFields(e));
-        }
+    const main = safely("worker", tick);
+    loops = [
+      runLoop(async () => {
+        const n = await main();
         await runPeriodic();
-        if (n === 0 && running && !kicked)
-          await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, pollMs);
-            wake = () => {
-              clearTimeout(t);
-              resolve();
-            };
-          });
-        wake = null;
-      }
-    })();
+        return n;
+      }),
+      ...lanes.map((l) => runLoop(safely(l.name, l.tick))),
+    ];
   }
 
   /** Stop claiming new rows and wait for in-flight work to finish. */
   async function stop() {
     running = false;
     kick();
-    await loop;
+    for (const l of lanes) l.stop();
+    await Promise.all([...loops, ...lanes.map((l) => l.idle())]);
   }
 
   return { tick, drain, ingest, start, stop, kick, periodicNames: () => periodic.map((p) => p.name) };

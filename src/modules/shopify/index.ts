@@ -14,7 +14,7 @@ export const shopifyModule: Module = {
   name: "shopify",
   config: shopifyConfig,
   staffPhones: (cfg) => store(cfg).numbers,
-  claims: (cfg, phone) => store(cfg).numbers.includes(phone),
+  claims: (ctx, phone) => store(ctx.cfg).numbers.includes(phone),
   handle: (ctx, msg) => handleStore(shopifyCtx(ctx), msg),
   routes: (app, deps) => registerShopify(app, shopifyDeps(deps)),
   templates: (cfg) => [storeTemplateDef(store(cfg).template ?? "store_new_order", cfg.menuTemplateLang)],

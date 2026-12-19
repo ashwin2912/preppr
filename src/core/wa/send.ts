@@ -21,7 +21,7 @@ export async function lastInboundAt(db: Q, phone: string): Promise<Date | null> 
 }
 
 /** Operators and each module's staff (owners, store phones): always get messages, whatever the mode. Grants no commands. */
-export const isStaff = (ctx: Ctx, phone: string) => ctx.cfg.operatorNumbers.includes(phone) || moduleStaff(ctx.cfg, phone);
+export const isStaff = async (ctx: Ctx, phone: string): Promise<boolean> => ctx.cfg.operatorNumbers.includes(phone) || (await moduleStaff(ctx, phone));
 
 export const BOT_OFF_KEY = "bot:off";
 
@@ -49,7 +49,7 @@ export async function effectiveMode(ctx: Ctx): Promise<Ctx["cfg"]["botMode"]> {
  * shadow / BOT OFF = nothing.
  */
 export async function replyAllowed(ctx: Ctx, to: string): Promise<boolean> {
-  if (isStaff(ctx, to)) return true;
+  if (await isStaff(ctx, to)) return true;
   const mode = await effectiveMode(ctx);
   return mode === "live" || (mode === "assist" && ctx.assist === true);
 }
@@ -79,6 +79,23 @@ export async function send(ctx: Ctx, msg: Outbound, key?: string): Promise<boole
 /** Queue an approved template. The only send allowed outside the 24h window. */
 export async function sendTemplate(ctx: Ctx, msg: Extract<Outbound, { kind: "template" }>, key: string): Promise<void> {
   await enqueue(ctx, msg, key);
+}
+
+export type SendResult = "sent" | "template" | "blocked";
+
+/**
+ * A notice that must not vanish when the 24 h window is closed: the normal
+ * message inside it, else the approved template. "blocked" = window closed and
+ * no template, nothing queued; the caller must tell someone.
+ */
+export async function sendOrTemplate(ctx: Ctx, msg: Exclude<Outbound, { kind: "template" }>, template: Extract<Outbound, { kind: "template" }> | null, key: string): Promise<SendResult> {
+  if (await windowOpen(ctx, msg.to)) {
+    await enqueue(ctx, msg, key);
+    return "sent";
+  }
+  if (!template) return "blocked";
+  await sendTemplate(ctx, template, key);
+  return "template";
 }
 
 /** Suppressed sends are stored too (status "suppressed"): REVIEW shows what the bot would have said. */

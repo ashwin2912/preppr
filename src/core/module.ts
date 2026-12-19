@@ -9,6 +9,20 @@ import type { Incoming } from "./wa/types";
 /** A timed job the worker runs from its start loop (never from tick/drain). */
 export type Periodic = { name: string; everyMs: number; run: () => Promise<void> };
 
+/**
+ * A queue a module drains itself, in its own loop, because one item can take
+ * long (a call to a brain). It never holds up the messages in the main loop.
+ */
+export type Lane = {
+  name: string;
+  /** Start what's due, without waiting for it. Returns how many items were started. */
+  tick: () => Promise<number>;
+  /** Resolves when nothing is in flight. */
+  idle: () => Promise<void>;
+  /** Cut short what's in flight (shutdown); it must be safe to run again. */
+  stop: () => void;
+};
+
 /** What core tells a module about an inbound message it routes to it. */
 export type InboundInfo = {
   profileName: string | null;
@@ -38,22 +52,34 @@ export type Module = {
   name: string;
   /** Parse this module's settings from the environment: undefined = off; throw when partly set. */
   config: ModuleConfigFn;
-  /** Phones that may always receive messages (rollout gate). */
+  /** Phones from settings that may always receive messages (rollout gate). */
   staffPhones(cfg: CoreConfig): string[];
+  /** Same, for staff kept in the database (added without a redeploy). */
+  isStaff?(ctx: Ctx, phone: string): Promise<boolean>;
   /** Phones of the people who run the business: owner notices, delivery-failure alerts. */
   owners?(cfg: CoreConfig): string[];
   /** Senders not counted by the inbound rate limit. */
-  rateLimitExempt?(cfg: CoreConfig, phone: string): boolean;
-  /** Phones this module recognises by role (kitchen owner, store staff). */
-  claims?(cfg: CoreConfig, phone: string): boolean;
+  rateLimitExempt?(ctx: Ctx, phone: string): boolean | Promise<boolean>;
+  /**
+   * This one message is clearly for this module, whoever else claims the phone
+   * (a kitchen owner who also runs the team types "Ravi Fri 5-11"). Asked of
+   * every module before `claims`; must be strict: any doubt returns false.
+   */
+  takes?(ctx: Ctx, msg: Incoming): Promise<boolean>;
+  /** Phones this module recognises by role (kitchen owner, store staff, team member). */
+  claims?(ctx: Ctx, phone: string): boolean | Promise<boolean>;
   /** Handle a message from a claimed phone, or (fallback module only) from anyone else. */
   handle?(ctx: Ctx, msg: Incoming, info: InboundInfo): Promise<void>;
-  /** The one module that gets unclaimed senders. At most one. */
-  fallback?: boolean;
+  /** Gets unclaimed senders. At most one module is `true`; "backup" gets them only when no module is. */
+  fallback?: boolean | "backup";
+  /** Take a customer message another module couldn't answer (`ctx.passOn`). True = taken. */
+  answers?(ctx: Ctx, msg: Incoming): Promise<boolean>;
   /** HTTP routes. */
   routes?(app: Hono, deps: Deps): void;
   /** Timed jobs. */
   periodic?(deps: Deps): Periodic[];
+  /** Slow queues with their own loop. `deps.kick` wakes them. */
+  lanes?(deps: Deps): Lane[];
   /** Extra checks for runWatchdog, after the core ones. */
   watchdog?(deps: Deps, tools: WatchdogTools): Promise<void>;
   /** Message templates this module sends (pnpm wa:templates:sync, wa:check). */
@@ -70,15 +96,20 @@ export const modulesOf = (cfg: CoreConfig): Module[] => cfg.modules;
 /** Owners of every enabled module, deduped. */
 export const ownerPhones = (cfg: CoreConfig): string[] => [...new Set(modulesOf(cfg).flatMap((m) => m.owners?.(cfg) ?? []))];
 
-/** Some module lists this phone as staff. */
-export const moduleStaff = (cfg: CoreConfig, phone: string) => modulesOf(cfg).some((m) => m.staffPhones(cfg).includes(phone));
+/** Some module lists this phone as staff, in its settings or its tables. */
+export async function moduleStaff(ctx: Ctx, phone: string): Promise<boolean> {
+  const mods = modulesOf(ctx.cfg);
+  if (mods.some((m) => m.staffPhones(ctx.cfg).includes(phone))) return true;
+  for (const m of mods) if (await m.isStaff?.(ctx, phone)) return true;
+  return false;
+}
 
-/** The first module that claims this phone, else the fallback module, else null. */
-export function moduleFor(cfg: CoreConfig, phone: string): { module: Module; claimed: boolean } | null {
-  const mods = modulesOf(cfg);
-  const claimer = mods.find((m) => m.claims?.(cfg, phone));
-  if (claimer) return { module: claimer, claimed: true };
-  const fb = mods.find((m) => m.fallback);
+/** The module that takes this message, else the first that claims its sender, else the fallback module, else null. */
+export async function moduleFor(ctx: Ctx, msg: Incoming): Promise<{ module: Module; claimed: boolean } | null> {
+  const mods = modulesOf(ctx.cfg);
+  for (const m of mods) if (await m.takes?.(ctx, msg)) return { module: m, claimed: true };
+  for (const m of mods) if (await m.claims?.(ctx, msg.phone)) return { module: m, claimed: true };
+  const fb = mods.find((m) => m.fallback === true) ?? mods.find((m) => m.fallback === "backup");
   return fb ? { module: fb, claimed: false } : null;
 }
 
@@ -86,5 +117,5 @@ export function moduleFor(cfg: CoreConfig, phone: string): { module: Module; cla
 export function checkModules(mods: Module[]) {
   const names = mods.map((m) => m.name);
   if (new Set(names).size !== names.length) throw new Error(`Duplicate module: ${names.join(",")}`);
-  if (mods.filter((m) => m.fallback).length > 1) throw new Error("At most one module may be the fallback");
+  if (mods.filter((m) => m.fallback === true).length > 1) throw new Error("At most one module may be the fallback");
 }

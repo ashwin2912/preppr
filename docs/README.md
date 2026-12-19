@@ -1,5 +1,7 @@
 # Preppr docs
 
+Several businesses on one service, and connecting a brain (built 2026-12-19, not deployed): [multi-business.md](multi-business.md), [brain-contract.md](brain-contract.md).
+
 Start here. This page covers **what's running for the kitchen right now**, where every piece of data lives, and what's next. The repo README (`../README.md`) has the product overview.
 
 ## What's running (since 2026-11-29)

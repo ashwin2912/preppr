@@ -1,6 +1,6 @@
 # Preppr
 
-WhatsApp ordering bot for small home kitchens (tiffin services). Customers order in plain chat on the kitchen's existing WhatsApp Business number, connected to the Cloud API through coexistence (the owner keeps the Business app); the owner runs the day with WhatsApp commands from a personal number; at cutoff the kitchen gets totals and a delivery list. Single business per deployment today, built as a shared messaging core plus modules (kitchen, Shopify alerts) turned on by settings (`docs/modules.md`). README.md has the product overview; docs/ has setup guides and the deployment plan.
+WhatsApp ordering bot for small home kitchens (tiffin services). Customers order in plain chat on the kitchen's existing WhatsApp Business number, connected to the Cloud API through coexistence (the owner keeps the Business app); the owner runs the day with WhatsApp commands from a personal number; at cutoff the kitchen gets totals and a delivery list. Built as a shared messaging core plus modules (kitchen, Shopify alerts, `ops` = team and shifts, `brain` = outside service that answers customers) turned on by settings (`docs/modules.md`). Runs one business from its env, or several in one process from a control database (`docs/multi-business.md`). README.md has the product overview; docs/ has setup guides and the deployment plan.
 
 ## Commands
 
@@ -14,6 +14,8 @@ pnpm test:parser     # real-model eval on test/fixtures/orders.json (costs money
 pnpm test:owner      # real-model eval of owner chat on test/fixtures/owner-messages.json (same)
 pnpm dev             # local server; no DATABASE_URL = in-memory PGlite (data lost on restart)
 pnpm db:generate     # after editing a schema file (src/core/db/schema.ts, src/modules/kitchen/schema.ts); commit the new drizzle/ files
+pnpm db:generate:control  # after editing src/host/schema.ts; commit drizzle-control/
+pnpm biz list|add|show|set|secret|activate|pause|check|run  # businesses of a multi-business host (docs/multi-business.md)
 pnpm import:customers <contacts.vcf|customers.csv> [--dry-run]
 pnpm import:chat-export <file.txt|folder> [--fixtures out.json]
 pnpm orders:from-backup [--check] [--backup dir] [--date d] [--no-open]  # orders from an iPhone backup (dev run)
@@ -31,13 +33,15 @@ Before committing: `pnpm typecheck && pnpm test && pnpm build`. The default `.en
 
 Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `src/modules/shopify/` are business modules; `src/index.ts` (entry) and `src/modules/index.ts` (`ALL_MODULES`, claim order, `loadConfig(env)`) are the only files that know every module. Core never imports a module and modules never import each other (`test/boundaries.test.ts`). Contract, adding a module, checklist: `docs/modules.md`.
 
+- `src/host/`: several businesses in one process, on with `CONTROL_DATABASE_URL`. `registry.ts` (control DB: `businesses`, settings by env name, sealed secrets), `settings.ts` (allowed keys, what the host shares), `host.ts` (one `createApp` + database + worker per business, 30 s sync, routing by hostname, shared webhook), `webhook.ts` (split a delivery by `phone_number_id`). Nothing in core or modules imports it.
+- `src/modules/brain/`: customer messages → `brain_events` → its own worker lane (`lane.ts`) → the brain (`client.ts`, signed HTTP or chat completions); `POST /v1/messages` for late replies (`routes.ts`). Contract: `docs/brain-contract.md`. The kitchen passes it unanswerable questions through `ctx.passOn`.
 - `src/core/module.ts`: the `Module` type (config, staffPhones, owners, rateLimitExempt, claims, handle, fallback, routes, periodic, watchdog, templates, onEcho, inboundFailed) and registry helpers (`moduleFor`, `ownerPhones`, `moduleStaff`). Enabled modules are `cfg.modules`.
 - `src/core/config.ts`: core settings (WhatsApp, DB, Sentry, `PUBLIC_URL`, `ADMIN_SECRET`, `JOB_SECRET`, operators, `BOT_MODE`, `TZ`, `MENU_TEMPLATE_LANG`) + `loadConfig(env, modules)`, which merges each module's slice. Kitchen is on with `OWNER_NUMBERS` + `AREAS` (`modules/kitchen/config.ts`), Shopify with its four settings (`modules/shopify/config.ts`); `MODULES=` forces the list; no module on = startup error. `src/core/ctx.ts`: core `Ctx` (no `llm`/`sheets`); each module's `ctx.ts` adds its own settings/services and casts at the hook boundary.
 - `src/core/app.ts`: Hono routes `/webhook` + `/webhooks/whatsapp` (verify per provider, store raw body, 200), `/healthz`, `/readyz`, `/health`, the public pages, then each module's `routes()` (kitchen: `/admin/*`, `/order`, `/jobs/cutoff` + `/internal/cutoff` (Bearer); shopify: `/webhooks/shopify`). Creates the worker.
 - `src/modules/kitchen/index.ts`: the kitchen `Module`. Claims owners (`handleOwner`); fallback for everyone else (`flows/customerInbound.ts`: owner-only, blocked, takeover, unknown senders, onboarding, ordering, then `pingHeld`); echo pause; parser-down `inboundFailed`; menu nudge + Sheet sync jobs; `jobs/kitchenWatchdog.ts`; `daily_order_open` template (`templates.ts`). Tables in `modules/kitchen/schema.ts`.
 - `src/core/wa/provider/`: `WA_PROVIDER=meta|d360` (docs/360dialog.md). `createProvider(cfg)` (send, read, key/webhook/template ops for `pnpm wa:*`), `verifyInbound` (Meta HMAC, or 360dialog `X-Preppr-Secret`). Error mapping in `src/core/wa/errors.ts`.
 - Inbound: webhook → `raw_webhooks` (body as received, deduped) → worker → `src/core/wa/normalize.ts` (`normalizeInbound`, detects Meta `entry/changes` vs 360dialog `{id,event,data}` by shape) → `applyEvents` in `src/core/inbound/router.ts` (inbox, statuses, echoes, history, contacts, history_declined, unknown = kept + alerted). Tests: `h.post` also runs this step (`worker.ingest()`); `h.postRaw` doesn't. Fixtures: `test/fixtures/webhooks/`.
-- `src/core/inbound/router.ts`: `storeWebhook` / `processWebhook` / `applyEvents` and `handleInbound` (worker side: messages row, rate limit unless a module exempts the sender, then the first module that `claims` the phone, else the fallback module, else tag `unclaimed` with no reply). `src/core/inbound/state.ts`: `conversation_state`, `tagIntent`.
+- `src/core/inbound/router.ts`: `storeWebhook` / `processWebhook` / `applyEvents` and `handleInbound` (worker side: messages row, rate limit unless a module exempts the sender, then the module that `takes` the message, else the first that `claims` the phone, else the fallback module, else tag `unclaimed` with no reply). `src/core/inbound/state.ts`: `conversation_state`, `tagIntent`.
 - Rollout: `BOT_MODE=shadow|assist|live` and the owner's `BOT OFF`/`BOT ON` (kv `bot:off`) are enforced in one place, `enqueue` in `src/core/wa/send.ts` (`replyAllowed`): blocked customer sends are stored with outbox status `suppressed` (REVIEW, viewer). In assist, handlers mark safe sends with `ctx.assist` (confident order summary, confirm/change flow). Operators and every module's `staffPhones` are always allowed (`isStaff`). `src/modules/kitchen/flows/review.ts`: BOT, REVIEW, held-reply ping, summary banner.
 - `src/core/jobs/worker.ts` + `queue.ts`: in-process worker draining `raw_webhooks` (in order), `inbox` and `outbox`. Claims one row per phone/recipient under a short advisory lock; leases (2 min) recover from crashes. Also runs periodic tasks from the start loop only: core watchdog 60 s, plus each module's `periodic()` (kitchen: menu nudge 60 s, sheet sync 30 s).
 - `src/core/wa/send.ts`: `send()` is the only way to send free-form messages. Checks the 24 h window, then inserts into `outbox` with an idempotency key `<ctx.out.prefix>:<n>` (or an explicit key). `sendTemplate()` is the only path outside the window (approved templates). Never call `wa.send` directly from flows.
@@ -57,7 +61,8 @@ Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `
 - `src/core/signup/home.ts`: public home page `/` (Meta's Website platform URL); `/signup` without `?t=` shows an explanation page. `src/core/signup/privacy.ts`: `/privacy`, `/data-deletion`, `staticPageHeaders`.
 - `src/core/signup/routes.ts`: Embedded Signup (Tech Provider, docs/tech-provider.md). Kitchen page card → signed `/signup` link (own CSP for Meta's SDK) → `/signup/complete` (code exchange with `ES_APP_SECRET`, `subscribed_apps`, kv `signup:<id>` with the token sealed by `src/core/lib/sealed.ts`). Webhook HMAC accepts `WA_APP_SECRET` or `ES_APP_SECRET`. `pnpm wa:signup:env` writes the ids + token into an env file.
 - `src/modules/shopify/`: new-order alerts for one Shopify store's staff (docs/shopify-alerts.md), off unless `SHOPIFY_*`/`STORE_*` are set. `POST /webhooks/shopify` (Shopify HMAC, store domain) → `alertOrder` → `send()`, else the `store_new_order` template. The shopify `Module` claims `STORE_NUMBERS` (after the kitchen claims owners) → `handleStore` (STOP/START). Never store or log the order body. A store-only deployment (no `OWNER_NUMBERS`) boots with no kitchen routes or jobs (`test/storeOnly.test.ts`).
-- Schema: `src/core/db/schema.ts` (messages, raw_webhooks, inbox, outbox, wa_statuses, wa_contacts, kv, conversation_state) and `src/modules/kitchen/schema.ts` (customers, payments, menus, products, orders, customer_devices); `drizzle.config.ts` lists both. Migrations in `drizzle/` run at startup.
+- `src/modules/ops/`: team and shifts (docs/ops.md), on with `OPS_OWNER_NUMBERS`. Roles in `team_members` (owners in env); `flows/router.ts` (`takesMessage`, commands, buttons), `flows/shifts.ts` (draft in kv → Send → offer, accept, decline, cover, cancel), `flows/team.ts`, `flows/notify.ts` (text in-window, else `shift_*` templates via core `sendOrTemplate`, else the manager is told), `jobs/reminders.ts`, strict `domain/parseShift.ts` (no model), append-only `ops_events`. Nothing is sent to a person before their first message.
+- Schema: `src/modules/ops/schema.ts` (team_members, shifts, ops_events), `src/core/db/schema.ts` (messages, raw_webhooks, inbox, outbox, wa_statuses, wa_contacts, kv, conversation_state) and `src/modules/kitchen/schema.ts` (customers, payments, menus, products, orders, customer_devices); `src/modules/brain/schema.ts` (brain_events); `drizzle.config.ts` lists them all. The control database has its own schema (`src/host/schema.ts`) and migrations (`drizzle-control/`). Migrations in `drizzle/` run at startup.
 
 ## Rules that matter
 
@@ -70,12 +75,15 @@ Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `
 - **The 24 h customer-service window** is enforced in `send()`. The templates are the coexistence menu push (`daily_order_open`) and the Shopify staff alert (`store_new_order`), both utility. Meta blocks marketing templates to US numbers, so never put dishes, prices or promotions in a template.
 - Schema changes: edit the core or module schema file, `pnpm db:generate`, commit the SQL and `drizzle/meta`. Don't hand-edit applied migrations.
 - Tests use the `harness()` in `test/helpers.ts` (PGlite, `DryRunWaClient`, `FakeLlm`, fake clock, worker concurrency 1; `modules: [...]` for a module subset). Use `vi.mock` for failure injection, as in `test/reliability.test.ts`.
+- Several businesses share one process: no mutable module-level state, no `process.env` reads in core or modules (use `cfg`).
 - Keep the boundaries: kitchen-only code goes in `src/modules/kitchen/`, never in core; core reaches modules only through the `Module` hooks.
 - Match the surrounding style: small modules, plain functions, short doc comments on exported functions, no classes except clients.
 
 ## Docs
 
 - `docs/modules.md`: core + modules: the contract, routing, config, adding a module.
+- `docs/multi-business.md`: several businesses on one service: setup, adding one, health, limits. `docs/brain-contract.md`: the HTTP contract for a brain.
+- `docs/ops.md`: team and shifts: commands, rules, going live, and the plan for inventory, the brain and custom trackers.
 - `docs/shopify-deploy.md`: runbook for a store-only copy (own Railway service, DB, number; `deploy/store.env.example`).
 - `docs/README.md`: start here: what's running for the kitchen now, where data lives, backlog.
 - `docs/360dialog.md`: verified 360dialog endpoints, envelopes, sandbox limits, differences from Meta.
@@ -95,6 +103,7 @@ Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `
 **Running now** (redeployed 2026-11-29, Railway `preppr.vybd.ai`, Neon `vybd`/`production` (`weathered-grass-18825116`, direct URL), Groq model): the full chat bot on Meta's test number. `OWNER_ONLY=0`, `ORDER_CHANNEL=bot`, `BOT_MODE=live`. Customers (≤5 verified test numbers) order in chat; onboarding asks the full address and picks the delivery route. Owner: plain chat for dishes/menu, `/how /what /orders /routes /route`, `CLOSE`; kitchen page (`/app`) for orders by route, dishes, routes. No cutoff cron (owner sends CLOSE). Sheet sync off until `GOOGLE_SERVICE_ACCOUNT_JSON` + `SHEET_ID`. WhatsForm removed 2026-11-29 (code + `form_responses`, migration 0011). Details: `docs/README.md`. Variables: `.env.assistant` → `sh scripts/railway-push-env.sh` → `railway up` (never `railway redeploy`).
 
 **Built, not deployed** (tested with fakes only):
+- Several businesses in one process, and the brain module (2026-12-19): also run once on a local Postgres with sends in dry run. No real brain or Meta delivery yet.
 - Sheet sync, payments/ledger, watchdog alerts: built, not configured or exercised live.
 - Coexistence on the owner's existing WhatsApp Business number (decided 2026-10-28; owner commands from a personal number). Not tried against a real coexistence number.
 - 360dialog provider (2026-11-05): not run against the sandbox. Echo and template sync can't be tested there. History for direct clients likely comes from the Hub (`pnpm wa:sync <file>`).
@@ -111,7 +120,7 @@ Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `
 
 ## Open items
 
-- Core + modules split done 2026-12-06 (branch `refactor/core-modules`, not deployed; `railway up` after review). Later: per-module sections on `/privacy` (the text is still one page in `core/signup/privacy.ts`); many businesses in one deployment (`tenants` table, number → tenant, settings and sealed secrets in the DB: `docs/platform-plan.md` M1–M4), which should only change how `cfg` and the module list are built per tenant.
+- Core + modules split done 2026-12-06 (branch `refactor/core-modules`, not deployed; `railway up` after review). Later: per-module sections on `/privacy` (the text is still one page in `core/signup/privacy.ts`).
 
 - `preppr-orders` (iPhone backup tool) tested only on a synthetic backup; confirm domain, ChatStorage columns, `@lid` share and message types with `--check` on the owner's Mac. Binaries need a public host (`PREPPR_BASE_URL` in `deploy/mac/install.sh`).
 - Parser not yet evaluated on real customer messages (collect with `pnpm import:chat-export --fixtures`, or from the coexistence history sync: `messages.source = 'history'`).

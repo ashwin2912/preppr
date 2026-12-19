@@ -44,8 +44,8 @@ export const conversationState = pgTable("conversation_state", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
-/** Status + retry bookkeeping shared by the inbox and outbox queues. */
-const queueColumns = () => ({
+/** Status + retry bookkeeping shared by every queue table (a module's own queue too). */
+export const queueColumns = () => ({
   /** suppressed (outbox only): blocked by BOT_MODE / BOT OFF; kept for REVIEW, never sent. */
   status: text("status", { enum: ["pending", "processing", "done", "failed", "suppressed"] }).notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),

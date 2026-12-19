@@ -6,6 +6,7 @@ const ROOT = resolve(__dirname, "..");
 const SRC = join(ROOT, "src");
 const CORE = join(SRC, "core");
 const MODULES = join(SRC, "modules");
+const HOST = join(SRC, "host");
 
 function files(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -52,9 +53,14 @@ describe("module boundaries", () => {
     expect(bad).toEqual([]);
   });
 
+  it("core and modules never import the host", () => {
+    const bad = [...files(CORE), ...files(MODULES)].flatMap((f) => imports(f).filter((t) => inside(t, HOST)).map((t) => `${relative(ROOT, f)} → ${relative(ROOT, t)}`));
+    expect(bad).toEqual([]);
+  });
+
   it("all shared code lives in src/core and src/modules", () => {
-    // Only the entry point, the module list and the Mac backup tool sit outside.
-    const allowed = new Set(["index.ts", "backup"]);
+    // Only the entry point, the multi-business host and the Mac backup tool sit outside.
+    const allowed = new Set(["index.ts", "backup", "host"]);
     const extra = readdirSync(SRC).filter((f) => !allowed.has(f) && f !== "core" && f !== "modules");
     expect(extra).toEqual([]);
   });

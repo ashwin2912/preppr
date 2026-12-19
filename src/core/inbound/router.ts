@@ -31,9 +31,10 @@ export function toIncoming(m: InboundMessage, phone: string): Incoming {
  * webhook returns 200; a throw means "not saved" and the webhook returns 500
  * so the provider redelivers. Duplicate deliveries stop at the dedupe key.
  * Returns true if this delivery is new.
+ * `receivedAt`: when it really arrived, for a body stored later than that.
  */
-export async function storeWebhook(deps: Deps, raw: string, body: unknown): Promise<boolean> {
-  const now = deps.now();
+export async function storeWebhook(deps: Deps, raw: string, body: unknown, receivedAt?: Date): Promise<boolean> {
+  const now = receivedAt ?? deps.now();
   const inserted = await deps.db
     .insert(rawWebhooks)
     .values({ dedupeKey: dedupeKey(body, raw), provider: deps.cfg.waProvider, shape: detectShape(body), body: body as object, receivedAt: now, createdAt: now, nextAttemptAt: now })
@@ -133,7 +134,7 @@ export async function handleInbound(deps: Deps, row: InboxRow) {
 
   const ctx: Ctx = { ...deps, out: { prefix: msg.id, n: 0 } };
 
-  if (!modulesOf(ctx.cfg).some((m) => m.rateLimitExempt?.(ctx.cfg, phone))) {
+  if (!(await rateLimitExempt(ctx, phone))) {
     const since = new Date(row.createdAt.getTime() - RATE_LIMIT.windowMs);
     const [{ n }] = (await deps.db
       .select({ n: count() })
@@ -149,6 +150,11 @@ export async function handleInbound(deps: Deps, row: InboxRow) {
   await route(ctx, msg, row.profileName, row.attempts === 1);
 }
 
+async function rateLimitExempt(ctx: Ctx, phone: string): Promise<boolean> {
+  for (const m of modulesOf(ctx.cfg)) if (await m.rateLimitExempt?.(ctx, phone)) return true;
+  return false;
+}
+
 /** Called once an inbox row has used up its retries. */
 export async function inboundFailed(deps: Deps, row: InboxRow, error?: unknown) {
   const ctx: Ctx = { ...deps, out: { prefix: `${row.waMessageId}:failed`, n: 0 } };
@@ -161,16 +167,20 @@ async function route(ctx: Ctx, msg: Incoming, profileName: string | null, firstA
   const markRead = async () => {
     if (!firstAttempt) return;
     // Shadow/assist/BOT OFF: leave the chat unread so the owner sees it in the app.
-    if (!isStaff(ctx, msg.phone) && (await effectiveMode(ctx)) !== "live") return;
+    if (!(await isStaff(ctx, msg.phone)) && (await effectiveMode(ctx)) !== "live") return;
     void ctx.wa.markReadTyping(msg.id);
   };
-  // The first module that knows this phone by role, else the fallback module (kitchen customers).
-  const target = moduleFor(ctx.cfg, msg.phone);
+  // The module this message is for, else the first that knows the phone by role, else the fallback (kitchen customers).
+  const target = await moduleFor(ctx, msg);
   if (!target?.module.handle) {
     log.info("no module for sender, bot silent", { phone: msg.phone });
     await tagIntent(ctx, msg.id, "unclaimed");
     return;
   }
   if (target.claimed) await markRead();
+  ctx.passOn = async (m) => {
+    for (const other of modulesOf(ctx.cfg)) if (other !== target.module && (await other.answers?.(ctx, m))) return true;
+    return false;
+  };
   await target.module.handle(ctx, msg, { profileName, markRead });
 }
