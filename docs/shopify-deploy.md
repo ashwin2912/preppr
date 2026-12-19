@@ -2,7 +2,10 @@
 
 Runbook for putting the Shopify module live for one store, as its own deployment next to the kitchen. What the alerts do and their settings: [`shopify-alerts.md`](shopify-alerts.md). How modules work: [`modules.md`](modules.md).
 
-**Status (2026-12-07):** code ready on `main` (core + modules split). Nothing below is done yet.
+**Status (2026-12-07):** first store: Keshida Layone. Done: steps 1–2 and the env skeleton.
+- Railway service `keshida-layone-store` (project `preppr`), domain `https://keshida-layone-store-production.up.railway.app` (no custom domain yet). Linked from worktree `../preppr-store` (branch `store-deploy`); the main checkout stays linked to `preppr`.
+- Neon project `vybd` (`weathered-grass-18825116`, reachable with the `neon` CLI, not the Neon MCP), schema-only branch `keshida-layone-store` (`br-cool-sky-bdbtw5gm`), empty database `store` (direct URL). The branch's `neondb` holds the kitchen's schema, no rows; unused.
+- `.env.store` in the worktree: `DATABASE_URL`, `PUBLIC_URL`, `JOB_SECRET`, `ADMIN_SECRET`, `WA_VERIFY_TOKEN` filled. Still needed before the first `railway up` (boot fails without them): the WhatsApp values (store's own Meta app) and `SHOPIFY_SHOP`, `SHOPIFY_WEBHOOK_SECRET`, `STORE_NAME`, `STORE_NUMBERS`.
 
 ## Shape
 
