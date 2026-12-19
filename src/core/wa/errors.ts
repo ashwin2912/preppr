@@ -16,12 +16,7 @@ export class WaSendError extends Error {
 export const RETRYABLE_CODES = new Set([130429, 131056, 131000, 2]);
 /** Graph codes for a broken setup: expired/invalid token, missing permission. */
 export const CONFIG_CODES = new Set([190, 10, 200]);
-/**
- * Not retried, not a setup problem: 131047 window closed (re-engagement),
- * 131026 undeliverable, 131030 recipient not allowed (test number list).
- * Listed for readers; anything not retryable or config falls here.
- */
-export const REJECTED_CODES = new Set([131047, 131026, 131030]);
+// Anything else is rejected, not retried: 131047 window closed, 131026 undeliverable, 131030 recipient not on the test list.
 
 /**
  * Maps an error response from either provider to a WaSendError. Meta (and

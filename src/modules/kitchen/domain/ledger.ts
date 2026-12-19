@@ -46,8 +46,6 @@ export async function allBalances(db: Q): Promise<BalanceRow[]> {
   }));
 }
 
-export const dues = async (db: Q) => (await allBalances(db)).filter((b) => b.owedCents > 0);
-
 /** "$20", "20", "20.50", "$1,200" → cents. Null if not a sane amount. */
 export function parseAmount(s: string): number | null {
   const m = s.replace(/,/g, "").match(/^\$?(\d{1,5})(?:\.(\d{1,2}))?$/);

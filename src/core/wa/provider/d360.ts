@@ -5,7 +5,6 @@ import type { Outbound } from "../types";
 import { templateBody, type TemplateDef, type TemplateStatus, type WaProvider, type WebhookConfig } from "./types";
 
 export const D360_BASE = "https://waba-v2.360dialog.io";
-export const D360_SANDBOX_BASE = "https://waba-sandbox.360dialog.io";
 export const D360_SECRET_HEADER = "X-Preppr-Secret";
 
 /** `WA_API_URL` may be the base or (older .env) the full messages URL. */
