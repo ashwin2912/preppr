@@ -7,3 +7,5 @@ secrets/
 .env.*
 !.env.example
 .neon
+videos/
+.DS_Store

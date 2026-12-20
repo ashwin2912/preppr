@@ -102,7 +102,7 @@ Variables, as in `.env.assistant`, which is gitignored:
 
 - **Change variables:** edit `.env.assistant`, run `sh scripts/railway-push-env.sh` (values go through stdin and are never printed), then `railway up --ci`. **Don't use `railway redeploy`**: it re-runs the previous deployment with the old variables.
 - **Logs:** `railway logs`. Health: `/healthz`.
-- **Renew the WhatsApp token** (expires **2027-01-06**). Either:
+- **Renew the WhatsApp token** (**expired 2026-11-07**). Either:
   - set up a system user properly (see below), or
   - take a fresh temporary token from API Setup, put it in `WA_TOKEN`, and exchange it for a 60-day one: `GET /oauth/access_token?grant_type=fb_exchange_token&client_id=<app id>&client_secret=<app secret>&fb_exchange_token=<token>`. Push it, then `railway up`.
 - **Permanent token (system user):** in the kitchen's Business Settings:

@@ -36,6 +36,6 @@ Customers order by **chatting with the bot** on WhatsApp; the owner runs the day
 
 ## Known limits
 
-- Test number only; user token, not a system-user token (expires 2027-01-06).
+- Test number only; user token, not a system-user token (expired 2026-11-07).
 - Chat ordering has run only against fakes before this deploy.
 - No cutoff cron, uptime alert, Sentry DSN, or backups beyond Neon's restore window.

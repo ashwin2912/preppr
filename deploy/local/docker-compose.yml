@@ -1,0 +1,51 @@
+# Preppr on this computer: several businesses, their databases and a stand-in brain (docs/local.md).
+# Start it with `pnpm local up`, which writes .env.local first.
+# No restart policy on purpose: nothing starts by itself when Docker does.
+name: preppr-local
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: preppr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm local up}
+      POSTGRES_DB: control
+    command: ["postgres", "-p", "55432"]
+    volumes:
+      - data:/var/lib/postgresql/data
+    # The other services share this network, so localhost:55432 is the database both in here and on the Mac.
+    ports:
+      - "127.0.0.1:55432:55432"
+      - "127.0.0.1:8090:8090"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "55432", "-U", "preppr", "-d", "control"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    image: preppr-local
+    build: ../..
+    network_mode: "service:db"
+    env_file: ../../.env.local
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8090/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  demo-brain:
+    image: node:20-slim
+    network_mode: "service:db"
+    command: ["node", "/demo-brain.mjs"]
+    volumes:
+      - ./demo-brain.mjs:/demo-brain.mjs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  data:

@@ -15,6 +15,7 @@
     "db:generate": "drizzle-kit generate",
     "db:generate:control": "drizzle-kit generate --config drizzle.control.config.ts",
     "biz": "tsx scripts/biz.ts",
+    "local": "tsx scripts/local.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "import:customers": "tsx scripts/import-customers.ts",
     "import:chat-export": "tsx scripts/import-chat-export.ts",

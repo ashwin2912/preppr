@@ -1,8 +1,8 @@
 # Preppr docs
 
-Several businesses on one service, and connecting a brain (built 2026-12-19, not deployed): [multi-business.md](multi-business.md), [brain-contract.md](brain-contract.md).
+**New here? Read [start-here.md](start-here.md). Deploying for another business? Follow [deploy-new-business.md](deploy-new-business.md).**
 
-Start here. This page covers **what's running for the kitchen right now**, where every piece of data lives, and what's next. The repo README (`../README.md`) has the product overview.
+This page covers **what's running for the kitchen right now**, where every piece of data lives, and what's next. The repo README (`../README.md`) has the product overview.
 
 ## What's running (since 2026-11-29)
 
@@ -34,11 +34,11 @@ Rules that hold everywhere: **money is computed in code** from the menu, never b
 
 | What | Where | Notes |
 |---|---|---|
-| App | Railway: project `preppr`, service `preppr`, env `production`; `https://preppr.vybd.ai` | Deploy: `.env.assistant` → `sh scripts/railway-push-env.sh` → `railway up` (**not** `railway redeploy`: it keeps old variables). |
-| Database | Neon project `vybd` (`weathered-grass-18825116`), branch `production`, direct URL in Railway `DATABASE_URL` | Free plan. Migrations run at app start. |
-| WhatsApp | Meta app `887855374352099` under the kitchen's portfolio. Test number +1 555-178-8619 (phone number ID `1376560902216160`) | Only verified "To" numbers (≤5). User token **expires 2027-01-06**. |
+| App | Render: `preppr-kitchen`, `https://preppr-kitchen.onrender.com` | Manual Deploy from `main` ([deploy-render.md](deploy-render.md)). `preppr.vybd.ai` still points at the old Railway address. |
+| Database | Neon project `vybd` (`weathered-grass-18825116`), branch `production`, direct URL in `DATABASE_URL` | Free plan. Migrations run at app start. |
+| WhatsApp | Meta app `Preppr`, test number +1 555-168-6245 (since 2026-12-19) | Only verified "To" numbers (≤5). Permanent system-user token made; Render still has the old one, so replies fail with 401 until `WA_TOKEN` is replaced there. |
 | Model | Groq `openai/gpt-oss-120b` (`LLM_PROVIDER=openai`) | Free tier. Only used when the strict code parser isn't sure. |
-| Secrets | `.env.assistant` (gitignored) → Railway variables | Never paste values in chat. |
+| Secrets | `.env.render` (gitignored) → Render environment group | Never paste values in chat. |
 | Mode | `OWNER_ONLY=0`, `ORDER_CHANNEL=bot`, `BOT_MODE=live` | `BOT OFF` from the owner stops customer replies. |
 
 No cron calls `/jobs/cutoff` on Railway: the owner sends **CLOSE** (or the menu just stops taking orders at its cutoff; **SUMMARY** any time).
@@ -66,9 +66,9 @@ Neon Postgres (`src/core/db/schema.ts` for messaging tables, `src/modules/kitche
 4. Tech Provider approval, then the owner's own number (coexistence, [`coexistence-setup.md`](coexistence-setup.md)).
 
 **Soon**
-5. Permanent WhatsApp token (system user) before **2027-01-06**.
-6. Uptime alert on `/healthz`, `SENTRY_DSN` on Railway.
-7. Railway billing (Hobby plan on the kitchen's card).
+5. Put the permanent WhatsApp token in Render's environment group and redeploy; replies fail until then.
+6. Uptime alert on `/healthz`, `SENTRY_DSN` on Render.
+7. Render Starter plan, so the service doesn't sleep.
 8. A cron for `/jobs/cutoff` (Railway cron or Cloudflare Worker in `deploy/pilot/`).
 9. Stop order within a route (today sorted by address).
 

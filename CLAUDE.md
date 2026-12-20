@@ -16,6 +16,7 @@ pnpm dev             # local server; no DATABASE_URL = in-memory PGlite (data lo
 pnpm db:generate     # after editing a schema file (src/core/db/schema.ts, src/modules/kitchen/schema.ts); commit the new drizzle/ files
 pnpm db:generate:control  # after editing src/host/schema.ts; commit drizzle-control/
 pnpm biz list|add|show|set|secret|activate|pause|check|run  # businesses of a multi-business host (docs/multi-business.md)
+pnpm local up|say|biz|db|logs|down  # several businesses on this Mac in Docker, nothing sent (docs/local.md)
 pnpm import:customers <contacts.vcf|customers.csv> [--dry-run]
 pnpm import:chat-export <file.txt|folder> [--fixtures out.json]
 pnpm orders:from-backup [--check] [--backup dir] [--date d] [--no-open]  # orders from an iPhone backup (dev run)
@@ -81,6 +82,7 @@ Layout: `src/core/` is the shared messaging system; `src/modules/kitchen/` and `
 
 ## Docs
 
+- `docs/deploy-new-business.md`: one business on its own service, start to finish, for someone new (`deploy/business.env.example`). `docs/start-here.md`: what the system is, shared vs separate services.
 - `docs/modules.md`: core + modules: the contract, routing, config, adding a module.
 - `docs/multi-business.md`: several businesses on one service: setup, adding one, health, limits. `docs/brain-contract.md`: the HTTP contract for a brain.
 - `docs/ops.md`: team and shifts: commands, rules, going live, and the plan for inventory, the brain and custom trackers.

@@ -123,6 +123,7 @@ CSV header: `phone,name,area,address_note` (optional extra column `notes`). Phon
 
 ## Docs
 
+- [docs/deploy-new-business.md](docs/deploy-new-business.md): **deploying your own copy for a business? Follow this.**
 - [docs/coexistence-setup.md](docs/coexistence-setup.md): **start here.** The bot on the owner's existing number: how it behaves, the menu template, onboarding day, smoke test.
 - [docs/backup-orders.md](docs/backup-orders.md): the Mac tool for orders from the iPhone backup: owner steps, hosting the binaries, `--check`, troubleshooting.
 - [docs/pilot-cloudflare.md](docs/pilot-cloudflare.md): pilot deploy on one machine (laptop or VPS) with Docker, a Cloudflare tunnel and a Cloudflare cron Worker.
