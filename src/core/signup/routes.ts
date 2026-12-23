@@ -25,7 +25,8 @@ const CompleteSchema = z.object({
   t: z.string(),
   code: z.string().min(1),
   waba_id: z.string().regex(/^\d+$/),
-  phone_number_id: z.string().regex(/^\d+$/),
+  /** Meta doesn't always send it for a Business app number; then it's looked up on the account. */
+  phone_number_id: z.string().regex(/^\d+$/).optional(),
 });
 
 export type SignupRecord = {
@@ -60,6 +61,16 @@ async function graph(deps: Deps, path: string, init: RequestInit & { token?: str
   return json;
 }
 
+/** The account's number when signup didn't name it: its only one, or the only one shared with the Business app. */
+async function findPhoneNumberId(deps: Deps, wabaId: string, token: string): Promise<string> {
+  const res = await graph(deps, `${wabaId}/phone_numbers?fields=id,is_on_biz_app`, { token });
+  const all = (Array.isArray(res.data) ? res.data : []) as { id?: string; is_on_biz_app?: boolean }[];
+  const shared = all.filter((n) => n.is_on_biz_app);
+  const pick = all.length === 1 ? all[0] : shared.length === 1 ? shared[0] : undefined;
+  if (!pick?.id) throw new Error(`can't tell which number was connected (${all.length} on the account)`);
+  return pick.id;
+}
+
 /**
  * Finish Embedded Signup: swap the one-time code for a business token,
  * subscribe our app to the WABA's webhooks, and save the IDs. Coexistence
@@ -73,10 +84,12 @@ export async function completeSignup(deps: Deps, owner: string, input: z.infer<t
 
   await graph(deps, `${input.waba_id}/subscribed_apps`, { method: "POST", token });
 
+  const phoneNumberId = input.phone_number_id ?? (await findPhoneNumberId(deps, input.waba_id, token));
+
   // Best effort: the number and name, so the owner knows which number got connected.
   let info: Record<string, unknown> = {};
   try {
-    info = await graph(deps, `${input.phone_number_id}?fields=display_phone_number,verified_name`, { token });
+    info = await graph(deps, `${phoneNumberId}?fields=display_phone_number,verified_name`, { token });
   } catch (e) {
     log.warn("signup: phone number lookup failed", errFields(e));
   }
@@ -84,7 +97,7 @@ export async function completeSignup(deps: Deps, owner: string, input: z.infer<t
   const now = deps.now();
   const record: SignupRecord = {
     wabaId: input.waba_id,
-    phoneNumberId: input.phone_number_id,
+    phoneNumberId,
     displayPhoneNumber: typeof info.display_phone_number === "string" ? info.display_phone_number : null,
     verifiedName: typeof info.verified_name === "string" ? info.verified_name : null,
     tokenSealed: seal(deps.cfg.adminSecret!, TOKEN_PURPOSE, token),
@@ -93,7 +106,7 @@ export async function completeSignup(deps: Deps, owner: string, input: z.infer<t
   };
   await deps.db
     .insert(kv)
-    .values({ key: `signup:${input.phone_number_id}`, value: record, updatedAt: now })
+    .values({ key: `signup:${phoneNumberId}`, value: record, updatedAt: now })
     .onConflictDoUpdate({ target: kv.key, set: { value: record, updatedAt: now } });
   log.info("embedded signup complete", { wabaId: record.wabaId, phoneNumberId: record.phoneNumberId, number: record.displayPhoneNumber });
   return record;
@@ -132,8 +145,8 @@ function signupPage(cfg: Deps["cfg"], token: string, nonce: string) {
 <p>This connects your WhatsApp Business app number to the ordering bot. Your chats and the app keep working.</p>
 <ol>
 <li>Tap <b>Connect</b> and log in with Facebook.</li>
-<li>Pick your business, then choose <b>connect your existing WhatsApp Business app</b>.</li>
-<li>Enter your business number and confirm on your phone when the WhatsApp Business app asks. Choose to <b>share chat history</b>.</li>
+<li>Pick your business. If you're shown a list of numbers, don't pick one: choose to add or connect a number.</li>
+<li>Type in the number you use in the WhatsApp Business app and confirm on your phone when the WhatsApp Business app asks. Choose to <b>share chat history</b>.</li>
 </ol>
 <p class="muted">Needs WhatsApp Business app 2.24.17 or newer on the phone. This page works for 12 hours.</p>
 <button id="go" disabled>Connect</button>
@@ -163,7 +176,13 @@ window.addEventListener("message", (ev) => {
   let d = ev.data;
   if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
   if (!d || d.type !== "WA_EMBEDDED_SIGNUP") return;
-  if (String(d.event).startsWith("FINISH") && d.data && d.data.phone_number_id && d.data.waba_id) { ids = d.data; finish(); }
+  if (String(d.event).startsWith("FINISH")) {
+    // v5 sends messaging_account_ids; v4 sent waba_id. The server looks up a missing phone_number_id.
+    const f = d.data || {}, waba = f.waba_id || (f.messaging_account_ids || [])[0];
+    if (!waba) return say("Meta finished without an account id. Send us a screenshot before trying again.", true);
+    ids = { waba_id: String(waba), phone_number_id: f.phone_number_id ? String(f.phone_number_id) : undefined };
+    finish();
+  }
   else if (d.event === "CANCEL") say("Signup was closed before the end" + (d.data && d.data.current_step ? " (at " + d.data.current_step + ")" : "") + ". Tap Connect to try again.", true);
   else if (d.event === "ERROR") say("Meta reported an error: " + ((d.data && d.data.error_message) || "unknown"), true);
 });
@@ -177,7 +196,7 @@ go.onclick = () => {
     if (resp.authResponse && resp.authResponse.code) { code = resp.authResponse.code; finish(); }
     else if (!ids) say("Login was cancelled. Tap Connect to try again.", true);
   }, { config_id: C.configId, response_type: "code", override_default_response_type: true,
-       extras: { setup: {} } }); // Embedded Signup v5: "connect existing WhatsApp Business app" is offered by default.
+       extras: { setup: {}, version: "v5" } }); // Without the version Meta runs v4, which can't connect a number from the WhatsApp Business app.
 };
 </script>
 <script nonce="${nonce}" async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>

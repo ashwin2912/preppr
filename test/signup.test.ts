@@ -140,6 +140,51 @@ describe("Embedded Signup", () => {
     expect(h.wa.sent.at(-1)).toMatchObject({ to: OWNER, body: "WhatsApp connected: Test Tiffin +1 201-555-0142. Phone number ID 444, WABA 333." });
   });
 
+  it("asks for v5 and understands its finish event (messaging_account_ids) and v4's (waba_id)", async () => {
+    const h = await harness({ env: ES });
+    const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
+    const html = await (await h.app.request(`/signup?t=${t}`)).text();
+    const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1]!;
+
+    const run = async (data: Record<string, unknown>) => {
+      const el = () => ({ textContent: "", className: "", style: {}, disabled: true, onclick: () => {} });
+      const els: Record<string, ReturnType<typeof el>> = { status: el(), go: el() };
+      const posted: Record<string, unknown>[] = [];
+      let onMessage = (_: unknown) => {};
+      let opts: { extras?: Record<string, unknown> } = {};
+      const window = { addEventListener: (_: string, f: typeof onMessage) => (onMessage = f) };
+      const FB = { login: (cb: (r: unknown) => void, o: typeof opts) => ((opts = o), cb({ authResponse: { code: "c0de" } })) };
+      const fetchFake = async (_: string, init: RequestInit) => (posted.push(JSON.parse(String(init.body))), Response.json({ ok: true }));
+      new Function("window", "document", "FB", "fetch", script)(window, { getElementById: (id: string) => els[id] }, FB, fetchFake);
+      els.go!.onclick();
+      onMessage({ origin: "https://www.facebook.com", data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", data } });
+      return { posted, extras: opts.extras, status: els.status!.textContent };
+    };
+
+    const v5 = await run({ phone_number_id: "444", is_on_biz_app: true, messaging_account_ids: ["333"] });
+    expect(v5.extras).toMatchObject({ version: "v5" });
+    expect(v5.posted).toEqual([{ t, code: "c0de", waba_id: "333", phone_number_id: "444" }]);
+    expect((await run({ waba_id: "333" })).posted).toEqual([{ t, code: "c0de", waba_id: "333" }]);
+    const none = await run({});
+    expect(none.posted).toEqual([]);
+    expect(none.status).toContain("without an account id");
+  });
+
+  it("looks up the number when Meta doesn't send it, and refuses to guess between several", async () => {
+    const h = await harness({ env: ES });
+    const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
+    let numbers: { id: string; is_on_biz_app?: boolean }[] = [{ id: "1" }, { id: "444", is_on_biz_app: true }];
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url.includes("/phone_numbers") ? { data: numbers } : url.includes("/oauth/") ? { access_token: "tok" } : { success: true }),
+    );
+    const ok = await complete(h, { t, code: "c", waba_id: "333" });
+    expect(await ok.json()).toMatchObject({ ok: true, phone_number_id: "444" });
+    numbers = [{ id: "1" }, { id: "2" }];
+    const res = await complete(h, { t, code: "c", waba_id: "333" });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toContain("2 on the account");
+  });
+
   it("refuses expired links and bad input, and reports Graph errors without saving", async () => {
     const h = await harness({ env: ES });
     fakeGraph("subscribed_apps");

@@ -34,12 +34,12 @@ Rules that hold everywhere: **money is computed in code** from the menu, never b
 
 | What | Where | Notes |
 |---|---|---|
-| App | Render: `preppr-kitchen`, `https://preppr-kitchen.onrender.com` | Manual Deploy from `main` ([deploy-render.md](deploy-render.md)). `preppr.vybd.ai` still points at the old Railway address. |
+| App | Railway project `preppr`, service `preppr`, `https://preppr.vybd.ai` (Hobby), since 2026-12-21. Deploy: `sh scripts/railway-push-env.sh .env.railway`, then `railway up --service preppr` | Render `preppr-kitchen` is **suspended** (kept as a fallback, [deploy-render.md](deploy-render.md)); resume it only after pointing the webhook back. Status of the move: [tech-provider.md](tech-provider.md) "Railway + coexistence test". |
 | Database | Neon project `vybd` (`weathered-grass-18825116`), branch `production`, direct URL in `DATABASE_URL` | Free plan. Migrations run at app start. |
-| WhatsApp | Meta app `Preppr`, test number +1 555-168-6245 (since 2026-12-19) | Only verified "To" numbers (≤5). Permanent system-user token made; Render still has the old one, so replies fail with 401 until `WA_TOKEN` is replaced there. |
+| WhatsApp | Meta app `Preppr`. Webhook: `https://preppr.vybd.ai/webhooks/whatsapp`, with `messages`, `smb_message_echoes`, `history` and `smb_app_state_sync` (2026-12-21) | Next: a spare WhatsApp Business app number through `/signup` (coexistence). The test number's ids are not in `.env.railway`. |
 | Model | Groq `openai/gpt-oss-120b` (`LLM_PROVIDER=openai`) | Free tier. Only used when the strict code parser isn't sure. |
-| Secrets | `.env.render` (gitignored) → Render environment group | Never paste values in chat. |
-| Mode | `OWNER_ONLY=0`, `ORDER_CHANNEL=bot`, `BOT_MODE=live` | `BOT OFF` from the owner stops customer replies. |
+| Secrets | `.env.railway` (gitignored, mode 600) → Railway variables | Never paste values in chat. `.env.render` and `.env.assistant` are older copies. |
+| Mode | `BOT_MODE=shadow`, `WA_COEXISTENCE=1`, `OWNER_ONLY=0`, `ORDER_CHANNEL=bot` | Shadow until the coexistence smoke test passes. `BOT OFF` from the owner stops customer replies. |
 
 No cron calls `/jobs/cutoff` on Railway: the owner sends **CLOSE** (or the menu just stops taking orders at its cutoff; **SUMMARY** any time).
 
