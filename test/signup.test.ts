@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { kv } from "../src/core/db/schema";
 import { setEnvLines } from "../src/core/lib/env";
 import { seal, unseal } from "../src/core/lib/sealed";
+import { runWatchdog } from "../src/core/jobs/watchdog";
 import { readSignupToken, signSignupToken, type SignupRecord } from "../src/core/signup/routes";
+import { recentAttempts } from "../src/core/signup/trail";
 import { sign } from "../src/core/wa/signature";
 import { harness, OWNER } from "./helpers";
 
@@ -140,34 +142,97 @@ describe("Embedded Signup", () => {
     expect(h.wa.sent.at(-1)).toMatchObject({ to: OWNER, body: "WhatsApp connected: Test Tiffin +1 201-555-0142. Phone number ID 444, WABA 333." });
   });
 
-  it("asks for v5 and understands its finish event (messaging_account_ids) and v4's (waba_id)", async () => {
-    const h = await harness({ env: ES });
+  /** Runs the page's script with fake browser APIs; returns what it posted where. */
+  async function pageScript(h: H) {
     const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
     const html = await (await h.app.request(`/signup?t=${t}`)).text();
     const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1]!;
-
-    const run = async (data: Record<string, unknown>) => {
+    const run = async (opts: { finish?: Record<string, unknown> | null; code?: string | null; order?: "login-first" | "finish-first" }) => {
       const el = () => ({ textContent: "", className: "", style: {}, disabled: true, onclick: () => {} });
       const els: Record<string, ReturnType<typeof el>> = { status: el(), go: el() };
-      const posted: Record<string, unknown>[] = [];
-      let onMessage = (_: unknown) => {};
-      let opts: { extras?: Record<string, unknown> } = {};
-      const window = { addEventListener: (_: string, f: typeof onMessage) => (onMessage = f) };
-      const FB = { login: (cb: (r: unknown) => void, o: typeof opts) => ((opts = o), cb({ authResponse: { code: "c0de" } })) };
-      const fetchFake = async (_: string, init: RequestInit) => (posted.push(JSON.parse(String(init.body))), Response.json({ ok: true }));
-      new Function("window", "document", "FB", "fetch", script)(window, { getElementById: (id: string) => els[id] }, FB, fetchFake);
+      const completes: Record<string, unknown>[] = [];
+      const events: { stage: string; detail: Record<string, unknown> }[] = [];
+      const handlers: Record<string, (ev: unknown) => void> = {};
+      const timers: (() => void)[] = [];
+      let extras: Record<string, unknown> | undefined;
+      const window: Record<string, unknown> = { addEventListener: (n: string, f: (ev: unknown) => void) => (handlers[n] = f) };
+      let loginCb: (r: unknown) => void = () => {};
+      const FB = { init: () => {}, login: (cb: typeof loginCb, o: { extras?: Record<string, unknown> }) => ((extras = o.extras), (loginCb = cb)) };
+      const fetchFake = async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (url === "/signup/event") events.push(body);
+        else completes.push(body);
+        return Response.json({ ok: true });
+      };
+      const setTimeoutFake = (f: () => void) => (timers.push(f), timers.length);
+      new Function("window", "document", "FB", "fetch", "setTimeout", "clearTimeout", "navigator", script)(
+        window,
+        { getElementById: (id: string) => els[id] },
+        FB,
+        fetchFake,
+        setTimeoutFake,
+        () => {},
+        { userAgent: "test" },
+      );
+      (window.fbAsyncInit as () => void)();
       els.go!.onclick();
-      onMessage({ origin: "https://www.facebook.com", data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", data } });
-      return { posted, extras: opts.extras, status: els.status!.textContent };
+      const login = () => loginCb(opts.code === null ? { status: "unknown" } : { status: "connected", authResponse: { code: opts.code ?? "c0de" } });
+      const fin = () =>
+        opts.finish !== null &&
+        handlers.message!({ origin: "https://www.facebook.com", data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", data: opts.finish ?? {} } });
+      if (opts.order === "finish-first") (fin(), login());
+      else (login(), fin());
+      await new Promise((r) => setImmediate(r));
+      return { completes, events, timers, extras, status: () => els.status!.textContent };
     };
+    return { t, run };
+  }
 
-    const v5 = await run({ phone_number_id: "444", is_on_biz_app: true, messaging_account_ids: ["333"] });
+  it("asks for v5 and understands its finish event (messaging_account_ids) and v4's (waba_id)", async () => {
+    const h = await harness({ env: ES });
+    const { t, run } = await pageScript(h);
+    const v5 = await run({ finish: { phone_number_id: "444", is_on_biz_app: true, messaging_account_ids: ["333"] } });
     expect(v5.extras).toMatchObject({ version: "v5" });
-    expect(v5.posted).toEqual([{ t, code: "c0de", waba_id: "333", phone_number_id: "444" }]);
-    expect((await run({ waba_id: "333" })).posted).toEqual([{ t, code: "c0de", waba_id: "333" }]);
-    const none = await run({});
-    expect(none.posted).toEqual([]);
-    expect(none.status).toContain("without an account id");
+    expect(v5.completes).toEqual([{ t, code: "c0de", attempt: expect.any(String), waba_id: "333", phone_number_id: "444" }]);
+    expect((await run({ finish: { waba_id: "333" }, order: "finish-first" })).completes).toEqual([{ t, code: "c0de", attempt: expect.any(String), waba_id: "333" }]);
+    const none = await run({ finish: {} });
+    expect(none.completes).toEqual([]);
+    expect(none.status()).toContain("without an account id");
+  });
+
+  it("reports each step (never the code), and posts the code alone when Meta's finish message never comes", async () => {
+    const h = await harness({ env: ES });
+    const { run } = await pageScript(h);
+    const r = await run({ finish: null });
+    expect(r.completes).toEqual([]);
+    expect(r.events.map((e) => e.stage)).toEqual(["page_loaded", "sdk_loaded", "connect_clicked", "login_callback"]);
+    expect(r.events[3]!.detail).toMatchObject({ status: "connected", has_code: true, has_ids: false });
+    expect(JSON.stringify(r.events)).not.toContain("c0de");
+    r.timers.forEach((f) => f()); // the 8 s wait (and the SDK timeout check, a no-op once loaded)
+    await new Promise((res) => setImmediate(res));
+    expect(r.completes).toEqual([expect.objectContaining({ code: "c0de" })]);
+    expect(r.completes[0]).not.toHaveProperty("waba_id");
+    expect(r.events.map((e) => e.stage)).toContain("waiting");
+
+    const noCode = await run({ finish: { waba_id: "333" }, code: null, order: "finish-first" });
+    expect(noCode.completes).toEqual([]);
+    expect(noCode.status()).toContain("login returned no code");
+    expect(noCode.status()).toMatch(/Ref [\w-]+/);
+  });
+
+  it("/signup/event stores the page's steps on the attempt, cleaned, behind the signed link", async () => {
+    const h = await harness({ env: ES });
+    const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
+    const ev = (body: Record<string, unknown>) =>
+      h.app.request("/signup/event", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await ev({ t: "forged", attempt: "abcdefgh12", stage: "sdk_loaded" })).status).toBe(401);
+    expect((await ev({ t, attempt: "abcdefgh12", stage: "made_up" })).status).toBe(400);
+    expect((await ev({ t, attempt: "abcdefgh12", stage: "login_callback", detail: { code: "secret", status: "connected", nested: { a: 1 }, long: "x".repeat(900) } })).status).toBe(200);
+    const [a] = await recentAttempts(h.db);
+    expect(a).toMatchObject({ attempt: "abcdefgh12", steps: [{ from: "page", stage: "login_callback", status: "connected", owner: OWNER }] });
+    expect(a!.steps[0]).not.toHaveProperty("code");
+    expect(a!.steps[0]).not.toHaveProperty("nested");
+    expect(String(a!.steps[0]!.long)).toHaveLength(300);
   });
 
   it("looks up the number when Meta doesn't send it, and refuses to guess between several", async () => {
@@ -194,6 +259,83 @@ describe("Embedded Signup", () => {
     const res = await complete(h, { t, code: "c", waba_id: "333", phone_number_id: "444" });
     expect(res.status).toBe(502);
     expect(await h.db.select().from(kv).where(eq(kv.key, "signup:444"))).toHaveLength(0);
+  });
+});
+
+describe("Embedded Signup: tracing and alerts", () => {
+  const OPS = { ...ES, OPERATOR_NUMBERS: "+12015550199" };
+
+  it("without waba_id, reads the account from the token's scopes", async () => {
+    const h = await harness({ env: ES });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      if (url.includes("/oauth/")) return Response.json({ access_token: "tok" });
+      if (url.includes("/debug_token"))
+        return Response.json({ data: { granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["333"] }, { scope: "whatsapp_business_messaging", target_ids: ["333"] }] } });
+      if (url.includes("/phone_numbers")) return Response.json({ data: [{ id: "444", is_on_biz_app: true }] });
+      return Response.json({ success: true });
+    });
+    const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
+    const res = await complete(h, { t, code: "c", attempt: "ref12345" });
+    expect(await res.json()).toMatchObject({ ok: true, waba_id: "333", phone_number_id: "444" });
+    const app = new URL(calls.find((u) => u.includes("/debug_token"))!).searchParams.get("access_token");
+    expect(app).toBe("111|es-secret");
+    const [a] = await recentAttempts(h.db);
+    expect(a!.steps.map((s) => s.stage)).toEqual(["complete_received", "exchange_ok", "waba_from_token", "subscribe_ok", "saved"]);
+  });
+
+  it("a Graph failure is traced with its step, code and fbtrace id, and operators are told", async () => {
+    const h = await harness({ env: OPS });
+    await h.say("+12015550199", "hi"); // operator's window open
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.includes("/oauth/")
+        ? Response.json({ error: { code: 100, error_subcode: 36007, message: "code expired", fbtrace_id: "AbC" } }, { status: 400 })
+        : Response.json({}),
+    );
+    const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
+    const res = await complete(h, { t, code: "c", waba_id: "333", attempt: "ref12345" });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ step: "exchange", ref: "ref12345" });
+    const [a] = await recentAttempts(h.db);
+    expect(a!.steps.at(-1)).toMatchObject({ stage: "failed", step: "exchange", graphCode: 100, graphSubcode: 36007, fbtrace: "AbC" });
+    expect(JSON.stringify(a)).not.toContain('"c"');
+    await h.drain();
+    expect(h.wa.sent.map((m) => m.body).join("\n")).toContain('Embedded Signup failed at "exchange" (ref ref12345');
+  });
+
+  const installed = (waba: string, event = "PARTNER_APP_INSTALLED") => ({
+    event,
+    waba_info: { waba_id: waba, partner_app_id: "111", owner_business_id: "999" },
+  });
+
+  it("Meta's account_update is recorded; the watchdog alerts when our side never finished", async () => {
+    const h = await harness({ env: OPS });
+    await h.say("+12015550199", "hi"); // operator's window open
+    await h.postChange("account_update", installed("333", "PARTNER_ADDED"));
+    await h.postChange("account_update", installed("333"));
+    await h.postChange("account_update", installed("555"));
+    const deps = { db: h.db, wa: h.wa, llm: h.llm, cfg: h.cfg, now: () => h.clock.now };
+    expect(await runWatchdog(deps as never)).not.toContain("signup_incomplete");
+
+    // 555 finishes on our side; 333 never does.
+    await h.db.insert(kv).values({ key: "signup:777", value: { wabaId: "555", phoneNumberId: "777" } });
+    h.advance(11 * 60 * 1000);
+    const fired = await runWatchdog(deps as never);
+    expect(fired.filter((f) => f === "signup_incomplete")).toHaveLength(1);
+    await h.drain();
+    const ops = h.wa.sent.map((m) => m.body).join("\n");
+    expect(ops).toContain("WABA 333");
+    expect(ops).not.toContain("WABA 555");
+    expect(await runWatchdog(deps as never)).not.toContain("signup_incomplete"); // once per WABA
+  });
+
+  it("account trouble (removed, violation) goes to operators right away", async () => {
+    const h = await harness({ env: OPS });
+    await h.say("+12015550199", "hi"); // operator's window open
+    await h.postChange("account_update", { event: "ACCOUNT_VIOLATION", waba_info: { waba_id: "333" }, violation_info: { violation_type: "SPAM" } });
+    await h.drain();
+    expect(h.wa.sent.map((m) => m.body).join("\n")).toContain("account_update ACCOUNT_VIOLATION for WABA 333");
   });
 });
 

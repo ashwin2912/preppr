@@ -6,6 +6,7 @@ import type { Deps } from "../inbound/router";
 import { log } from "../lib/log";
 import { botOff, effectiveMode, notifyOps, notifyOwners } from "../wa/send";
 import { modulesOf, type WatchdogTools } from "../module";
+import { stalledSignups } from "../signup/trail";
 
 export const BACKLOG_MS = 2 * 60 * 1000;
 /** Coexistence: the Business app must be opened every 13 days; warn at 10 days without an echo. */
@@ -114,6 +115,15 @@ export async function runWatchdog(deps: Deps): Promise<string[]> {
         );
     }
   }
+
+  // Embedded Signup: Meta shared a WABA with our app, but our server never stored the token for it.
+  for (const s of await stalledSignups(db, now))
+    await opsAlert(
+      "signup_incomplete",
+      s.wabaId,
+      `Meta connected WABA ${s.wabaId} to our app at ${s.at}, but our signup never finished (no token saved). Check pnpm wa:signup:status, then send a new signup link. History sync must run within 24 h of signup.`,
+      { wabaId: s.wabaId },
+    );
 
   const tools: WatchdogTools = { alert, opsAlert, firstTime: (key) => firstTime(db, key, now), fired };
   for (const m of modulesOf(cfg)) await m.watchdog?.(deps, tools);

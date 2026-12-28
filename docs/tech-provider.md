@@ -145,6 +145,18 @@ Next:
 5. User: new Groq key into `.env.railway`, push, deploy. Confirm Hobby is on workspace "tfn tech's Projects". Check Neon compute usage (free plan; the bot polls).
 6. If signup fails with 2655111 / 3441107 / 3441126 (partner app not set up for Business app numbers), App Review must be approved first; else 360dialog (`360dialog.md`).
 
+#### Tracing a signup (added 2026-12-23)
+
+First attempt (2026-12-23 15:25 UTC, spare number): Meta finished (webhooks `PARTNER_ADDED`, `PARTNER_APP_INSTALLED` for WABA `2216667919203769`), the page showed nothing useful, and `/signup/complete` was never called, so no token was saved. There was no logging to say why. Now:
+
+- The page reports every step to `POST /signup/event` (SDK loaded, Connect tapped, login result with/without code, each Meta `WA_EMBEDDED_SIGNUP` message with its event, step and error, the post and its answer, JS errors, page closed early). Never the code or a token. Each page load is one attempt with a **Ref** shown on the page and in every error message.
+- The server records its own steps on the same attempt (`exchange_ok`, `waba_from_token`, `subscribe_ok`, `saved`, or `failed` with the step, Graph code/subcode and `fbtrace_id`) and logs each as `signup step`.
+- If the login code arrives but Meta's finish message doesn't (8 s), the page posts the code alone and the server reads the WABA from the token (`debug_token` granular scopes).
+- A failed signup goes to `OPERATOR_NUMBERS` (alert `signup_failed`). Meta's `account_update` webhooks are stored; if Meta shared a WABA but no token was saved within 10 minutes, the watchdog alerts `signup_incomplete`. Account trouble (`PARTNER_REMOVED`, `ACCOUNT_VIOLATION`, ...) alerts right away.
+- `ENV_FILE=.env.railway pnpm wa:signup:status [ref]` prints the attempts, Meta's events and finished signups (ids only).
+
+For each business: make the link, have them open it, then watch `railway logs --service preppr | grep "signup step"` or run `wa:signup:status`. A Ref in a screenshot is enough to find the attempt.
+
 #### Template category (open, not blocking App Review)
 
 2026-11-23: WhatsApp Manager flagged the `daily_order_open` wording ("ordering ... is open ... see today's menu") as Marketing, not Utility. Utility must be about an existing order or account. Marketing templates are blocked to US numbers, so the menu push outside the 24 h window won't reach US customers as worded. Before onboarding the kitchen: try account-style wording (customer opted in to daily order reminders, no "menu"), or accept in-window menu only + the WhatsApp Status fallback (`coexistence-setup.md`).
