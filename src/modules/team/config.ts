@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CoreConfig } from "../../core/config";
 import { normalizePhone } from "../../core/lib/phone";
 import { BRAIN_KINDS, type BrainKind } from "./brain";
+import { DIRECTORY_KINDS, type DirectoryKind } from "./directory";
 
 const flag = z
   .string()
@@ -21,6 +22,16 @@ const TeamEnv = z.object({
   TEAM_GROUPS: flag,
   /** How people address the bot in a group: "@vybd what did we decide about prices?" */
   TEAM_BOT_NAME: z.string().default("vybd"),
+  /**
+   * The number is a signup number: anyone who texts it can set up a business,
+   * and teammates join with an invite link. Off = one business, from settings.
+   */
+  TEAM_SIGNUP: flag,
+  /** Where businesses and their teams are kept (signup only). */
+  TEAM_DIRECTORY: z.enum(DIRECTORY_KINDS).default("local"),
+  /** New businesses a day, for the whole number; and per phone, ever. */
+  TEAM_SIGNUP_DAILY_CAP: z.coerce.number().int().positive().default(25),
+  TEAM_SIGNUP_PER_PHONE: z.coerce.number().int().positive().default(3),
   BUSINESS_ID: z.string().default("default"),
 });
 
@@ -35,6 +46,8 @@ export type TeamConfig = {
     log: "all" | "commands";
     groups: boolean;
     botName: string;
+    /** Signup number: businesses come from the directory, not from settings. */
+    signup: { directory: DirectoryKind; dailyCap: number; perPhone: number } | null;
   };
 };
 
@@ -54,6 +67,8 @@ export function teamConfig(env: NodeJS.ProcessEnv, core: CoreConfig): TeamConfig
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocal(url.hostname))) throw new Error("TEAM_BRAIN_URL must be https (http only for localhost)");
   if (e.TEAM_GROUPS && core.coexistence) throw new Error("TEAM_GROUPS can't be on with WA_COEXISTENCE: WhatsApp has no groups on numbers that are in the Business app");
   if (e.TEAM_GROUPS && core.waApiUrl) throw new Error("TEAM_GROUPS needs the Cloud API directly, not WA_API_URL");
+  if (e.TEAM_SIGNUP && e.TEAM_GROUPS) throw new Error("TEAM_SIGNUP and TEAM_GROUPS together aren't supported yet");
+  if (e.TEAM_SIGNUP && e.TEAM_NUMBERS) throw new Error("TEAM_NUMBERS is for one business; on a signup number people join with an invite link");
   const members = e.TEAM_NUMBERS.split(",")
     .map((x) => x.trim())
     .filter(Boolean)
@@ -72,6 +87,7 @@ export function teamConfig(env: NodeJS.ProcessEnv, core: CoreConfig): TeamConfig
       log: e.TEAM_LOG,
       groups: e.TEAM_GROUPS,
       botName,
+      signup: e.TEAM_SIGNUP ? { directory: e.TEAM_DIRECTORY, dailyCap: e.TEAM_SIGNUP_DAILY_CAP, perPhone: e.TEAM_SIGNUP_PER_PHONE } : null,
     },
   };
 }

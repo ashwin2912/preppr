@@ -71,8 +71,11 @@ export type Module = {
   claims?(ctx: Ctx, phone: string): boolean | Promise<boolean>;
   /** Handle a message from a claimed phone, or (fallback module only) from anyone else. */
   handle?(ctx: Ctx, msg: Incoming, info: InboundInfo): Promise<void>;
-  /** Gets unclaimed senders. At most one module is `true`; "backup" gets them only when no module is. */
-  fallback?: boolean | "backup";
+  /**
+   * Gets unclaimed senders. At most one enabled module is `true`; "backup" gets them only when no module is.
+   * A function decides from the settings (the team module takes strangers only on a signup number).
+   */
+  fallback?: Fallback | ((cfg: CoreConfig) => Fallback);
   /**
    * Sees every one-to-one message before it is handled, whoever handles it
    * (the team module copies staff messages to the business brain). Must not
@@ -106,6 +109,9 @@ export type Module = {
   inboundFailed?(ctx: Ctx, row: InboxRow, error: unknown): Promise<boolean>;
 };
 
+export type Fallback = boolean | "backup" | undefined;
+export const fallbackOf = (m: Module, cfg: CoreConfig): Fallback => (typeof m.fallback === "function" ? m.fallback(cfg) : m.fallback);
+
 /** Enabled modules, in claim order. */
 export const modulesOf = (cfg: CoreConfig): Module[] => cfg.modules;
 
@@ -125,7 +131,7 @@ export async function moduleFor(ctx: Ctx, msg: Incoming): Promise<{ module: Modu
   const mods = modulesOf(ctx.cfg);
   for (const m of mods) if (await m.takes?.(ctx, msg)) return { module: m, claimed: true };
   for (const m of mods) if (await m.claims?.(ctx, msg.phone)) return { module: m, claimed: true };
-  const fb = mods.find((m) => m.fallback === true) ?? mods.find((m) => m.fallback === "backup");
+  const fb = mods.find((m) => fallbackOf(m, ctx.cfg) === true) ?? mods.find((m) => fallbackOf(m, ctx.cfg) === "backup");
   return fb ? { module: fb, claimed: false } : null;
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { normalizePhone } from "./lib/phone";
-import { checkModules, type Module } from "./module";
+import { checkModules, fallbackOf, type Module } from "./module";
 
 const csv = (s: string) =>
   s
@@ -198,5 +198,8 @@ export function loadConfig<T extends CoreConfig = CoreConfig>(env: NodeJS.Proces
     enabled.push(m);
   }
   if (!enabled.length) throw new Error("No module is on: set OWNER_NUMBERS and AREAS (kitchen), SHOPIFY_* and STORE_* (store alerts), OPS_OWNER_NUMBERS (team and shifts), BRAIN_URL and BRAIN_SECRET (brain), or TEAM_BRAIN_URL and TEAM_BRAIN_SECRET (team)");
-  return Object.assign({}, core, ...slices, { modules: enabled }) as T;
+  const cfg = Object.assign({}, core, ...slices, { modules: enabled }) as T;
+  const takers = enabled.filter((m) => fallbackOf(m, cfg) === true).map((m) => m.name);
+  if (takers.length > 1) throw new Error(`Only one module can take messages from unknown numbers; on: ${takers.join(", ")}`);
+  return cfg;
 }

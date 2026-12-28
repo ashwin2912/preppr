@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { kvFirstTime } from "../../core/db/kv";
+import { kvFirstTime, kvGet } from "../../core/db/kv";
 import { tagIntent } from "../../core/inbound/state";
 import { errFields, log } from "../../core/lib/log";
 import { ownerPhones, type InboundInfo } from "../../core/module";
@@ -7,8 +7,10 @@ import { groupIdOf, makeWaGroups, type WaGroups } from "../../core/wa/groups";
 import type { GroupField } from "../../core/wa/normalize";
 import { isStaff, notifyOps, notifyOwners, sendText } from "../../core/wa/send";
 import type { Incoming } from "../../core/wa/types";
+import { handleSignupNumber } from "./signup";
 import type { Command } from "./brain";
 import type { Ctx, Deps } from "./ctx";
+import { makeDirectory, type Business, type Directory, type Membership } from "./directory";
 import { teamEvents, teamGroups } from "./schema";
 
 const COMMANDS = new Set<Command>(["remember", "decision", "summary", "ask"]);
@@ -61,8 +63,33 @@ async function roleOf(ctx: Ctx, phone: string): Promise<"owner" | "staff" | "gue
   return (await isMember(ctx, phone)) ? "staff" : "guest";
 }
 
+export const directoryOf = (ctx: Ctx): Directory => makeDirectory(ctx.cfg.team.signup?.directory ?? "local", ctx.db, ctx.now);
+
+/** The business someone picked with /switch, when they're on several. */
+export const activeKey = (phone: string) => `team_active:${phone}`;
+
+/** Of several memberships, the one picked with /switch, else the newest. */
+export async function activeOf(ctx: Ctx, phone: string, all: Membership[]): Promise<Membership | null> {
+  if (all.length <= 1) return all[0] ?? null;
+  const picked = await kvGet<string>(ctx.db, activeKey(phone));
+  return all.find((m) => m.business.id === picked) ?? all[0]!;
+}
+
+/** Which business's team this person is talking for, and as what. null = not on any team (a customer, a stranger). */
+export async function whoIs(ctx: Ctx, phone: string): Promise<{ business: Business; role: "owner" | "staff" } | null> {
+  if (ctx.cfg.team.signup) {
+    const m = await activeOf(ctx, phone, await directoryOf(ctx).membershipsOf(phone));
+    return m && { business: m.business, role: m.role };
+  }
+  if (!(await isMember(ctx, phone))) return null;
+  return { business: { id: ctx.cfg.team.business, name: ctx.cfg.businessName }, role: isOwner(ctx, phone) ? "owner" : "staff" };
+}
+
+export type EventKind = "message" | "command" | "business_created" | "member_joined" | "member_left";
+type Who = { business: string; role: "owner" | "staff" | "guest" };
+
 /** Queue one event for the brain. Safe to call twice for the same message (retries). */
-async function queue(ctx: Ctx, msg: Incoming, chat: string, profileName: string | null, kind: "message" | "command", command: Command | null, text: string) {
+export async function queue(ctx: Ctx, msg: Incoming, chat: string, who: Who, profileName: string | null, kind: EventKind, command: Command | null, text: string) {
   const now = ctx.now();
   const ts = Number((msg.raw as { timestamp?: string } | null)?.timestamp);
   const saidAt = Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : now;
@@ -70,14 +97,15 @@ async function queue(ctx: Ctx, msg: Incoming, chat: string, profileName: string 
   await ctx.db
     .insert(teamEvents)
     .values({
-      eventId: kind === "command" ? `team_${msg.id}:cmd` : `team_${msg.id}`,
+      eventId: kind === "message" ? `team_${msg.id}` : kind === "command" ? `team_${msg.id}:cmd` : `team_${msg.id}:${kind}`,
+      business: who.business,
       chat,
       kind,
       command,
       senderPhone: msg.phone.startsWith("+") ? msg.phone : null,
       senderUserId: userId,
       senderName: profileName,
-      role: await roleOf(ctx, msg.phone),
+      role: who.role,
       waMessageId: msg.id,
       type: msg.type,
       text,
@@ -93,20 +121,33 @@ async function queue(ctx: Ctx, msg: Incoming, chat: string, profileName: string 
 export async function observe(ctx: Ctx, msg: Incoming, info: InboundInfo): Promise<void> {
   if (ctx.cfg.team.log !== "all" || msg.replyId || !msg.text.trim()) return;
   if (parseCommand(msg.text) || (isOwner(ctx, msg.phone) && isGroupCommand(msg.text))) return;
-  if (!(await isMember(ctx, msg.phone))) return;
-  await queue(ctx, msg, msg.phone, info.profileName, "message", null, msg.text);
+  // Signup talk (a join code, a business name being typed) isn't the team's.
+  if (ctx.cfg.team.signup && (joinCodeIn(msg.text) || (await kvGet(ctx.db, signupKey(msg.phone))))) return;
+  const who = await whoIs(ctx, msg.phone);
+  if (!who) return;
+  await queue(ctx, msg, msg.phone, { business: who.business.id, role: who.role }, info.profileName, "message", null, msg.text);
 }
+
+/** `JOIN AB12CD`, as the invite link prefills it. */
+export function joinCodeIn(text: string): string | null {
+  const m = text.trim().match(/^join\s+([a-z0-9]{6})\b/i);
+  return m ? m[1]!.toUpperCase() : null;
+}
+export const signupKey = (phone: string) => `team_signup:${phone}`;
 
 const isGroupCommand = (text: string) => /^group\b/i.test(text.trim());
 
 /** One-to-one messages this module answers, whoever else knows the sender: a command from a teammate. */
 export async function takes(ctx: Ctx, msg: Incoming): Promise<boolean> {
   if (msg.replyId || !msg.text.trim()) return false;
+  // A signup number: join codes and /commands are ours whoever else knows the phone; everyone else falls back to us.
+  if (ctx.cfg.team.signup) return joinCodeIn(msg.text) !== null || (msg.text.trim().startsWith("/") && (await whoIs(ctx, msg.phone)) !== null);
   if (ctx.cfg.team.groups && isGroupCommand(msg.text) && isOwner(ctx, msg.phone)) return true;
   return parseCommand(msg.text) !== null && (await isMember(ctx, msg.phone));
 }
 
 export async function handle(ctx: Ctx, msg: Incoming, info: InboundInfo, groups: WaGroups = makeWaGroups(ctx.cfg)): Promise<void> {
+  if (ctx.cfg.team.signup) return handleSignupNumber(ctx, msg, info);
   if (ctx.cfg.team.groups && isGroupCommand(msg.text) && isOwner(ctx, msg.phone)) return groupCommand(ctx, msg, groups);
   const p = parseCommand(msg.text);
   if (!p || !(await isMember(ctx, msg.phone))) return;
@@ -117,7 +158,8 @@ export async function handle(ctx: Ctx, msg: Incoming, info: InboundInfo, groups:
     return;
   }
   await tagIntent(ctx, msg.id, `team_${p.command}`);
-  await queue(ctx, msg, msg.phone, info.profileName, "command", p.command, p.text);
+  const who = (await whoIs(ctx, msg.phone))!;
+  await queue(ctx, msg, msg.phone, { business: who.business.id, role: who.role }, info.profileName, "command", p.command, p.text);
 }
 
 /** A message in a group: kept for the brain; a command or an @mention is answered in the group. */
@@ -137,13 +179,15 @@ export async function handleGroup(ctx: Ctx, msg: Incoming & { chat: string }, in
     return;
   }
   const asked = p ? null : mentionText(ctx, msg.text);
-  if (ctx.cfg.team.log === "all" && !p) await queue(ctx, msg, msg.chat, info.profileName, "message", null, msg.text);
+  // Groups run on one-business numbers only (TEAM_SIGNUP refuses TEAM_GROUPS).
+  const who = { business: ctx.cfg.team.business, role: await roleOf(ctx, msg.phone) };
+  if (ctx.cfg.team.log === "all" && !p) await queue(ctx, msg, msg.chat, who, info.profileName, "message", null, msg.text);
   if (p) {
     await tagIntent(ctx, msg.id, `team_${p.command}`);
-    await queue(ctx, msg, msg.chat, info.profileName, "command", p.command, p.text);
+    await queue(ctx, msg, msg.chat, who, info.profileName, "command", p.command, p.text);
   } else if (asked) {
     await tagIntent(ctx, msg.id, "team_ask");
-    await queue(ctx, msg, msg.chat, info.profileName, "command", "ask", asked);
+    await queue(ctx, msg, msg.chat, who, info.profileName, "command", "ask", asked);
   } else await tagIntent(ctx, msg.id, "team_message");
 }
 

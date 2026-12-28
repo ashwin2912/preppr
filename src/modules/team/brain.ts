@@ -16,8 +16,11 @@ export type TeamEvent = {
   /** `team_<wamid>`, or `team_<wamid>:cmd`. The same on every retry: handle it once. */
   id: string;
   business: string;
-  /** message = keep it (no answer expected); command = act on it and answer. */
-  kind: "message" | "command";
+  /**
+   * message = keep it (no answer expected); command = act on it and answer.
+   * business_created / member_joined / member_left: the team changed (`message.text` is the business or person's name).
+   */
+  kind: "message" | "command" | "business_created" | "member_joined" | "member_left";
   command: Command | null;
   /** Where it was said. `id` is the group id, or the person's number in a direct chat. */
   chat: { type: "direct" | "group"; id: string };

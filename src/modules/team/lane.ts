@@ -19,7 +19,7 @@ export function toEvent(row: TeamEventRow, business: string): TeamEvent {
   const group = groupIdOf(row.chat);
   return {
     id: row.eventId,
-    business,
+    business: row.business || business,
     kind: row.kind,
     command: row.command,
     chat: group ? { type: "group", id: group } : { type: "direct", id: row.chat },

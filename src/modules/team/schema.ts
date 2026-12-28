@@ -1,4 +1,5 @@
-import { index, integer, pgTable, text, timestamp, serial } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { index, integer, pgTable, serial, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { queueColumns } from "../../core/db/schema";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -13,9 +14,12 @@ export const teamEvents = pgTable(
     id: serial("id").primaryKey(),
     /** The id the brain sees (`team_<wamid>`), the same on every retry. */
     eventId: text("event_id").notNull().unique(),
+    /** The business it belongs to, as the brain knows it. */
+    business: text("business").notNull().default(""),
     /** The person's number in a direct chat, else `group:<id>`. Replies go here. */
     chat: text("chat").notNull(),
-    kind: text("kind", { enum: ["message", "command"] }).notNull(),
+    /** message: keep it · command: answer it · business_created / member_joined / member_left: the team changed. */
+    kind: text("kind", { enum: ["message", "command", "business_created", "member_joined", "member_left"] }).notNull(),
     command: text("command", { enum: ["remember", "decision", "summary", "ask"] }),
     senderPhone: text("sender_phone"),
     senderUserId: text("sender_user_id"),
@@ -47,3 +51,41 @@ export const teamGroups = pgTable("team_groups", {
 
 export type TeamEventRow = typeof teamEvents.$inferSelect;
 export type TeamGroup = typeof teamGroups.$inferSelect;
+
+/**
+ * Businesses that signed up by texting the number (TEAM_SIGNUP=1), when the
+ * directory is kept here (TEAM_DIRECTORY=local). Another directory (the Vybd
+ * app) would keep these instead.
+ */
+export const teamBusinesses = pgTable(
+  "team_businesses",
+  {
+    /** `biz_<random>`: what the brain sees as `business`. */
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Teammates text `JOIN <code>`. A reset replaces it, so old links stop working. */
+    inviteCode: text("invite_code").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("team_businesses_invite").on(t.inviteCode), index("team_businesses_created_by").on(t.createdBy, t.createdAt)],
+);
+
+/** Who is on which business's team. One phone can be on several. */
+export const teamPeople = pgTable(
+  "team_people",
+  {
+    id: serial("id").primaryKey(),
+    businessId: text("business_id")
+      .notNull()
+      .references(() => teamBusinesses.id),
+    phone: text("phone").notNull(),
+    name: text("name"),
+    role: text("role", { enum: ["owner", "staff"] }).notNull(),
+    status: text("status", { enum: ["active", "removed", "left"] }).notNull().default("active"),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [unique("team_people_business_phone").on(t.businessId, t.phone), index("team_people_phone").on(t.phone).where(sql`${t.status} = 'active'`)],
+);

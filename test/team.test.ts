@@ -242,3 +242,102 @@ describe("team: settings and parsing", () => {
     expect(mentionText(ctx, "email me@vybd.ai")).toBeNull();
   });
 });
+
+describe("team: signup number", () => {
+  const signupEnv = { TEAM_SIGNUP: "1", TEAM_NUMBERS: "" };
+  const OWNER2 = "+12015550166";
+  const make2 = (extra: Record<string, string> = {}) => make({ ...signupEnv, ...extra }, ["team"]);
+  const codeIn = (body: string) => body.match(/JOIN%20([A-Z0-9]{6})/)?.[1] ?? null;
+
+  /** Owner signs up "Acme Bakery"; returns the invite code. */
+  async function signUp(h: H, phone = BOSS, name = "Acme Bakery") {
+    expect(bodies(await h.say(phone, "hi"))[0]).toContain("what's it called?");
+    const confirm = await h.say(phone, name);
+    expect(confirm[0]).toMatchObject({ kind: "buttons", body: `Set up *${name}*, with you as the owner?` });
+    const done = await h.say(phone, { replyId: "team_signup_yes", title: "Create it" });
+    expect(done[0]!.body).toContain(`*${name}* is set up`);
+    return codeIn(done[0]!.body)!;
+  }
+
+  it("a stranger sets up a business and gets an invite link", async () => {
+    const h = await make2();
+    const code = await signUp(h);
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(brainCalls.map((c) => [c.body.kind, c.body.message.text, c.body.sender.role])).toEqual([["business_created", "Acme Bakery", "owner"]]);
+    expect(brainCalls[0]!.body.business).toMatch(/^biz_/);
+  });
+
+  it("a teammate joins with the link; their messages go to that business", async () => {
+    const h = await make2();
+    const code = await signUp(h);
+    const biz = brainCalls[0]!.body.business;
+    const out = await h.say(RAVI, `JOIN ${code}`);
+    expect(out.map((o) => o.to)).toEqual([RAVI, BOSS]);
+    expect(out[0]!.body).toContain("Welcome to *Acme Bakery*");
+    expect(out[1]!.body).toContain("joined *Acme Bakery*");
+    expect(await h.say(RAVI, "flour delivery is late again")).toEqual([]);
+    expect(brainCalls.slice(1).map((c) => [c.body.kind, c.body.business, c.body.sender.role])).toEqual([
+      ["member_joined", biz, "staff"],
+      ["message", biz, "staff"],
+    ]);
+  });
+
+  it("a bad or replaced code doesn't work", async () => {
+    const h = await make2();
+    const old = await signUp(h);
+    expect(bodies(await h.say(RAVI, "JOIN ZZZZZZ"))[0]).toContain("doesn't work");
+    const fresh = codeIn(bodies(await h.say(BOSS, "/invite new"))[0]!)!;
+    expect(fresh).not.toBe(old);
+    expect(bodies(await h.say(RAVI, `JOIN ${old}`))[0]).toContain("doesn't work");
+    expect(bodies(await h.say(RAVI, `JOIN ${fresh}`))[0]).toContain("Welcome");
+  });
+
+  it("only owners invite and remove; a removed person is a stranger again", async () => {
+    const h = await make2();
+    const code = await signUp(h);
+    await h.say(RAVI, `JOIN ${code}`);
+    expect(bodies(await h.say(RAVI, "/invite"))[0]).toContain("Only an owner");
+    expect(bodies(await h.say(BOSS, "/team"))[0]).toContain("2 people");
+    expect(bodies(await h.say(BOSS, `/remove ${RAVI.slice(-4)}`))[0]).toContain("is off *Acme Bakery*");
+    brainCalls = [];
+    expect(bodies(await h.say(RAVI, "still here?"))[0]).toContain("what's it called?");
+    expect(brainCalls).toEqual([]);
+  });
+
+  it("someone on two teams picks one with /switch", async () => {
+    const h = await make2();
+    const acme = await signUp(h);
+    await signUp(h, OWNER2, "Bolt Cafe");
+    await h.say(RAVI, `JOIN ${acme}`);
+    const bolt = codeIn(bodies(await h.say(OWNER2, "/invite"))[0]!)!;
+    await h.say(RAVI, `JOIN ${bolt}`);
+    const list = bodies(await h.say(RAVI, "/switch"))[0]!;
+    expect(list).toContain("1. Bolt Cafe ← now");
+    await h.say(RAVI, "/switch 2");
+    brainCalls = [];
+    await h.say(RAVI, "note for acme");
+    const acmeId = (await h.db.select().from(teamEvents)).find((r) => r.kind === "business_created" && r.text === "Acme Bakery")!.business;
+    expect(brainCalls[0]!.body.business).toBe(acmeId);
+  });
+
+  it("cancel stops a signup; ordinary chat from a member gets no reply", async () => {
+    const h = await make2();
+    await h.say(RAVI, "hello");
+    expect(bodies(await h.say(RAVI, "cancel"))[0]).toContain("stopped");
+    await signUp(h);
+    expect(await h.say(BOSS, "ok thanks")).toEqual([]);
+  });
+
+  it("caps new businesses per day", async () => {
+    const h = await make2({ TEAM_SIGNUP_DAILY_CAP: "1" });
+    await signUp(h);
+    await h.say(OWNER2, "hi");
+    await h.say(OWNER2, "Bolt Cafe");
+    expect(bodies(await h.say(OWNER2, { replyId: "team_signup_yes" }))[0]).toContain("today's limit");
+  });
+
+  it("a signup number can't also take kitchen customers", () => {
+    const e = { ...testEnv, ...env, ...signupEnv, MODULES: "team,kitchen" } as unknown as NodeJS.ProcessEnv;
+    expect(() => loadConfig(e)).toThrow(/Only one module can take messages from unknown numbers/);
+  });
+});
