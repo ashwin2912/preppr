@@ -124,6 +124,39 @@ Meta app **Preppr**, id `1527749205839302`, portfolio of StableCoupons Inc. (bus
 | `ES_APP_SECRET` | in Railway, pushed 2026-11-25 | done |
 | Webhooks on new app | `/webhooks/whatsapp`, same verify token, fields `messages`, `account_update`, `history`, `smb_app_state_sync`, `smb_message_echoes` (unblocked: `ES_APP_SECRET` set) | Claude |
 
+### Railway + coexistence test (2026-12-21, in progress)
+
+Testing coexistence on a **spare** WhatsApp Business app number (not the kitchen's) through our own `/signup`, before App Review.
+
+Done:
+- Railway service `preppr` runs `main` with `.env.railway` (made from `.env.render`): `PUBLIC_URL=https://preppr.vybd.ai`, `WA_APP_SECRET` = the `Preppr` app's secret (same as `ES_APP_SECRET`), `WA_WABA_ID` replaces the misspelt `MESSAGING_ACOUND_ID` (deleted from Railway), `BOT_MODE=shadow`, `WA_COEXISTENCE=1`. Startup log: `modules=["kitchen"]`, `mode="shadow"`.
+- Meta app webhook moved from Render to `https://preppr.vybd.ai/webhooks/whatsapp` and verified; fields now include `smb_message_echoes`, `history`, `smb_app_state_sync`.
+- Render `preppr-kitchen` suspended (shared the same Neon database; two workers would compete).
+- Database rows exported to `~/preppr-backups/preppr-2026-12-21-before-railway.json` (local `pg_dump` 17 can't dump the Postgres 18 server).
+- Signup page fixed for Embedded Signup v5: `extras.version: "v5"` (without it Meta runs v4, which hides the existing-Business-app option), reads `messaging_account_ids` as well as `waba_id`, and looks up the phone number id on the account when Meta doesn't send it. Tests in `test/signup.test.ts`.
+
+Placeholders still in `.env.railway` and on Railway: `WA_PHONE_NUMBER_ID` and `BOT_NUMBER` are old test-number values, `WA_WABA_ID` is unset, and `LLM_API_KEY` is the expired Groq key (401). Strict parsers work without it.
+
+Next:
+1. Make a fresh 12-hour signup link (`signSignupToken(ADMIN_SECRET, <owner number>, now)` from `src/core/signup/routes.ts`, run with `node --env-file=.env.railway --import tsx`); keep it out of chat. The user opens it and connects the spare number: type the number in, don't pick from the list. The spare number must not be in `OWNER_NUMBERS`.
+2. On success: `ENV_FILE=.env.railway pnpm wa:signup:env --file .env.railway`, set `BOT_NUMBER` to the spare number, push env, `railway up --service preppr`.
+3. **Within 24 h of signup:** contacts + history. Signup now requests both itself; `ENV_FILE=.env.railway pnpm wa:sync` retries. 2026-12-28: the spare number connected (Ref `Yrd4CV9Q5ukW`, token saved, env pushed), but `wa:sync` was refused: Meta counted 24 h from the failed 2026-12-23 attempt.
+4. Coexistence smoke test (`coexistence-setup.md`), then `BOT_MODE=live`.
+5. User: new Groq key into `.env.railway`, push, deploy. Confirm Hobby is on workspace "tfn tech's Projects". Check Neon compute usage (free plan; the bot polls).
+6. If signup fails with 2655111 / 3441107 / 3441126 (partner app not set up for Business app numbers), App Review must be approved first; else 360dialog (`360dialog.md`).
+
+#### Tracing a signup (added 2026-12-23)
+
+First attempt (2026-12-23 15:25 UTC, spare number): Meta finished (webhooks `PARTNER_ADDED`, `PARTNER_APP_INSTALLED` for WABA `2216667919203769`), the page showed nothing useful, and `/signup/complete` was never called, so no token was saved. There was no logging to say why. Now:
+
+- The page reports every step to `POST /signup/event` (SDK loaded, Connect tapped, login result with/without code, each Meta `WA_EMBEDDED_SIGNUP` message with its event, step and error, the post and its answer, JS errors, page closed early). Never the code or a token. Each page load is one attempt with a **Ref** shown on the page and in every error message.
+- The server records its own steps on the same attempt (`exchange_ok`, `waba_from_token`, `subscribe_ok`, `saved`, or `failed` with the step, Graph code/subcode and `fbtrace_id`) and logs each as `signup step`.
+- If the login code arrives but Meta's finish message doesn't (8 s), the page posts the code alone and the server reads the WABA from the token (`debug_token` granular scopes).
+- A failed signup goes to `OPERATOR_NUMBERS` (alert `signup_failed`). Meta's `account_update` webhooks are stored; if Meta shared a WABA but no token was saved within 10 minutes, the watchdog alerts `signup_incomplete`. Account trouble (`PARTNER_REMOVED`, `ACCOUNT_VIOLATION`, ...) alerts right away.
+- `ENV_FILE=.env.railway pnpm wa:signup:status [ref]` prints the attempts, Meta's events and finished signups (ids only).
+
+For each business: make the link, have them open it, then watch `railway logs --service preppr | grep "signup step"` or run `wa:signup:status`. A Ref in a screenshot is enough to find the attempt.
+
 #### Template category (open, not blocking App Review)
 
 2026-11-23: WhatsApp Manager flagged the `daily_order_open` wording ("ordering ... is open ... see today's menu") as Marketing, not Utility. Utility must be about an existing order or account. Marketing templates are blocked to US numbers, so the menu push outside the 24 h window won't reach US customers as worded. Before onboarding the kitchen: try account-style wording (customer opted in to daily order reminders, no "menu"), or accept in-window menu only + the WhatsApp Status fallback (`coexistence-setup.md`).

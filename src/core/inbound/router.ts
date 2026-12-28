@@ -9,6 +9,7 @@ import { recordStatuses } from "../wa/statuses";
 import { type Incoming, type InboundMessage } from "../wa/types";
 import { dedupeKey, detectShape, normalizeInbound, type InboundEvent } from "../wa/normalize";
 import { recordContacts, recordEchoes, recordHistory } from "./coexistence";
+import { recordAccountUpdate } from "../signup/trail";
 import { tagIntent } from "./state";
 import { moduleFor, modulesOf } from "../module";
 
@@ -79,6 +80,9 @@ export async function applyEvents(deps: Deps, events: InboundEvent[], receivedAt
           "history_declined",
           "⚠️ WhatsApp history sync was declined in the Business app (error 2593109). Past chats won't be imported; use pnpm import:chat-export if needed.",
         );
+        break;
+      case "account_update":
+        await recordAccountUpdate(deps, ev, rawId);
         break;
       case "ignored":
         log.info("ignored webhook field", { field: ev.field });

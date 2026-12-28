@@ -13,7 +13,9 @@ export type InboundEvent =
   | { kind: "history_batch"; chunks: unknown[] }
   | { kind: "history_declined"; errors: unknown[] }
   | { kind: "contacts_sync"; items: unknown[] }
-  /** A known envelope with a field we don't act on (account_update, ...). */
+  /** Account-level news from Meta: a WABA shared with our app (signup), violations, removal. */
+  | { kind: "account_update"; event: string; wabaId: string | null; ownerBusinessId: string | null; detail: Record<string, unknown> }
+  /** A known envelope with a field we don't act on. */
   | { kind: "ignored"; field: string }
   /** Nothing we recognize: kept in raw_webhooks and alerted on. */
   | { kind: "unknown"; reason: string };
@@ -60,6 +62,18 @@ function fromChange(field: string, value: Record<string, unknown>, out: InboundE
     case "smb_app_state_sync":
       out.push({ kind: "contacts_sync", items: arr("state_sync") });
       return;
+    case "account_update": {
+      const info = isObj(value.waba_info) ? value.waba_info : {};
+      const str = (x: unknown) => (x == null ? null : String(x));
+      // Small, id-like extras only (ban/violation/restriction info); never message text.
+      const detail: Record<string, unknown> = {};
+      for (const k of ["partner_app_id", "violation_info", "ban_info", "restriction_info", "disable_info", "lock_info"]) {
+        const v = k === "partner_app_id" ? info[k] : value[k];
+        if (v != null) detail[k] = typeof v === "object" ? JSON.stringify(v).slice(0, 200) : v;
+      }
+      out.push({ kind: "account_update", event: String(value.event ?? "unknown"), wabaId: str(info.waba_id), ownerBusinessId: str(info.owner_business_id), detail });
+      return;
+    }
     case "messages": {
       const statuses = arr("statuses");
       if (statuses.length) out.push({ kind: "status", statuses });
