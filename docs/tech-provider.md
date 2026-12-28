@@ -140,7 +140,7 @@ Placeholders still in `.env.railway` and on Railway: `WA_PHONE_NUMBER_ID` and `B
 Next:
 1. Make a fresh 12-hour signup link (`signSignupToken(ADMIN_SECRET, <owner number>, now)` from `src/core/signup/routes.ts`, run with `node --env-file=.env.railway --import tsx`); keep it out of chat. The user opens it and connects the spare number: type the number in, don't pick from the list. The spare number must not be in `OWNER_NUMBERS`.
 2. On success: `ENV_FILE=.env.railway pnpm wa:signup:env --file .env.railway`, set `BOT_NUMBER` to the spare number, push env, `railway up --service preppr`.
-3. **Within 24 h of signup:** `ENV_FILE=.env.railway pnpm wa:sync` (contacts + history, once each).
+3. **Within 24 h of signup:** contacts + history. Signup now requests both itself; `ENV_FILE=.env.railway pnpm wa:sync` retries. 2026-12-28: the spare number connected (Ref `Yrd4CV9Q5ukW`, token saved, env pushed), but `wa:sync` was refused: Meta counted 24 h from the failed 2026-12-23 attempt.
 4. Coexistence smoke test (`coexistence-setup.md`), then `BOT_MODE=live`.
 5. User: new Groq key into `.env.railway`, push, deploy. Confirm Hobby is on workspace "tfn tech's Projects". Check Neon compute usage (free plan; the bot polls).
 6. If signup fails with 2655111 / 3441107 / 3441126 (partner app not set up for Business app numbers), App Review must be approved first; else 360dialog (`360dialog.md`).

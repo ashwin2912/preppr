@@ -282,7 +282,44 @@ describe("Embedded Signup: tracing and alerts", () => {
     const app = new URL(calls.find((u) => u.includes("/debug_token"))!).searchParams.get("access_token");
     expect(app).toBe("111|es-secret");
     const [a] = await recentAttempts(h.db);
-    expect(a!.steps.map((s) => s.stage)).toEqual(["complete_received", "exchange_ok", "waba_from_token", "subscribe_ok", "saved"]);
+    expect(a!.steps.map((s) => s.stage)).toEqual([
+      "complete_received",
+      "exchange_ok",
+      "waba_from_token",
+      "subscribe_ok",
+      "saved",
+      "sync_requested",
+      "sync_requested",
+    ]);
+  });
+
+  it("asks Meta for contacts + history right after saving; a refusal is traced, the signup still succeeds", async () => {
+    const h = await harness({ env: ES });
+    const sync: { url: string; body: string; auth: string | null }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      if (url.includes("/oauth/")) return Response.json({ access_token: "tok" });
+      if (url.includes("/smb_app_data")) {
+        sync.push({ url, body: String(init.body), auth: new Headers(init.headers).get("authorization") });
+        if (String(init.body).includes("smb_app_state_sync"))
+          return Response.json(
+            { error: { code: 135000, message: "(#135000) Generic user error", error_data: { details: "Synchronization request can only be made within 24 hours of onboarding" } } },
+            { status: 400 },
+          );
+      }
+      return Response.json({ success: true });
+    });
+    const t = signSignupToken("admin-secret", OWNER, new Date(h.clock.now));
+    const res = await complete(h, { t, code: "c", waba_id: "333", phone_number_id: "444", attempt: "ref67890" });
+    expect(await res.json()).toMatchObject({ ok: true, phone_number_id: "444" });
+    // Both are tried even though the first was refused, with the new business token.
+    expect(sync.map((s) => JSON.parse(s.body).sync_type)).toEqual(["smb_app_state_sync", "history"]);
+    expect(sync.every((s) => s.url.endsWith("/444/smb_app_data") && s.auth === "Bearer tok")).toBe(true);
+    const [a] = await recentAttempts(h.db);
+    const tail = a!.steps.slice(-2);
+    expect(tail).toMatchObject([
+      { stage: "sync_refused", type: "smb_app_state_sync", status: 400, detail: expect.stringContaining("24 hours") },
+      { stage: "sync_requested", type: "history" },
+    ]);
   });
 
   it("a Graph failure is traced with its step, code and fbtrace id, and operators are told", async () => {

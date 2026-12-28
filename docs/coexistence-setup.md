@@ -96,7 +96,7 @@ Meta only allows coexistence onboarding through **Embedded Signup**, run by a **
 
 1. The owner runs Embedded Signup and picks "connect your existing WhatsApp Business app". They confirm on the phone when the Business app asks, and choose to share chat history.
 2. We note the **phone number ID** and set `WA_PHONE_NUMBER_ID`, `BOT_NUMBER` (the shared number), `OWNER_NUMBERS` (the personal number) and `WA_COEXISTENCE=1`, then restart. Coexistence numbers don't need the `/register` PIN step.
-3. **Within 24 hours:** `pnpm wa:sync`. This asks Meta for the contacts and up to 6 months of chat history. Each can be requested once; after 24 h the owner must onboard again. History lands in `messages` (source `history`) and contacts in `wa_contacts`. Neither creates customers or sends anything.
+3. **Within 24 hours:** contacts and up to 6 months of chat history. Signup through `/signup` asks Meta for both right away (trail steps `sync_requested` / `sync_refused` in `pnpm wa:signup:status`); `pnpm wa:sync` is the manual retry, after `pnpm wa:signup:env`. Each can be requested once, and the 24 h count from the number's **first** signup, even a failed one; after that the owner must onboard again. Anything that arrives before the number is configured stays in `raw_webhooks`: `pnpm wa:sync --from-db` applies it. History lands in `messages` (source `history`) and contacts in `wa_contacts`. Neither creates customers or sends anything.
 4. Import regulars as customers as before (`pnpm import:customers`, or the owner shares contacts from the personal number), then `OPTIN` the ones who get the daily menu.
 5. Smoke test (below).
 

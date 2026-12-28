@@ -7,6 +7,7 @@ import { esc } from "../web/html";
 import { signViewerToken, verifyViewerToken } from "../web/auth";
 import { errFields, log } from "../lib/log";
 import { seal, unseal } from "../lib/sealed";
+import { requestCoexistenceSync } from "../wa/coexistenceSync";
 import { notifyOps, sendText } from "../wa/send";
 import { signupInfoHtml } from "./home";
 import { staticPageHeaders } from "./privacy";
@@ -184,6 +185,13 @@ export async function completeSignup(deps: Deps, owner: string, input: z.infer<t
   );
   await trail("saved", { wabaId, phoneNumberId, number: record.displayPhoneNumber });
   log.info("embedded signup complete", { attempt, wabaId, phoneNumberId, number: record.displayPhoneNumber });
+
+  // Meta allows the contacts + history sync only within 24 h of onboarding: ask now, not when someone remembers.
+  // What arrives is kept in raw_webhooks even before this number is configured (`pnpm wa:sync --from-db` replays it).
+  // A number not on the Business app is refused; that's harmless.
+  for (const r of await requestCoexistenceSync({ graphVersion: deps.cfg.esGraphVersion, phoneNumberId, token })) {
+    await trail(r.ok ? "sync_requested" : "sync_refused", { type: r.type, status: r.status, detail: r.detail ?? null });
+  }
   return record;
 }
 

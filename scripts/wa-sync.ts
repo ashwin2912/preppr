@@ -11,6 +11,7 @@
  * list. Imports are idempotent. Last resort: pnpm import:chat-export.
  *
  * meta request: within 24 h of onboarding, once per onboarding, Graph only.
+ * /signup/complete already asks right after a signup; this is the manual retry.
  */
 import { readFileSync } from "node:fs";
 import { inArray } from "drizzle-orm";
@@ -22,6 +23,7 @@ import { applyEvents } from "../src/core/inbound/router";
 import { DryRunWaClient } from "../src/core/wa/client";
 import { normalizeFile, normalizeInbound, type InboundEvent } from "../src/core/wa/normalize";
 import { skipUnderD360 } from "../src/core/wa/provider";
+import { requestCoexistenceSync } from "../src/core/wa/coexistenceSync";
 
 loadDotEnv();
 const cfg = loadConfig();
@@ -32,17 +34,23 @@ if (!arg) {
     console.log("Under 360dialog, history arrives once after onboarding (or from the Hub). Use --from-db or a downloaded file.");
     process.exit(0);
   }
-  for (const syncType of ["smb_app_state_sync", "history"]) {
-    const res = await fetch(`https://graph.facebook.com/${cfg.waGraphVersion}/${cfg.waPhoneNumberId}/smb_app_data`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${cfg.waToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", sync_type: syncType }),
-    });
-    console.log(`${syncType}: ${res.status} ${JSON.stringify(await res.json().catch(() => ({})))}`);
-    if (!res.ok) process.exit(1);
+  if (!cfg.waPhoneNumberId || !cfg.waToken) {
+    console.error("Set WA_PHONE_NUMBER_ID and WA_TOKEN (pnpm wa:signup:env writes both)");
+    process.exit(1);
   }
-  console.log("Requested. Contacts and history arrive on the webhook over the next minutes.");
-  process.exit(0);
+  const results = await requestCoexistenceSync({ graphVersion: cfg.waGraphVersion, phoneNumberId: cfg.waPhoneNumberId, token: cfg.waToken });
+  for (const r of results) console.log(`${r.type}: ${r.ok ? "requested" : `refused (${r.status}) ${r.detail ?? ""}`}`);
+  if (results.every((r) => r.ok)) {
+    console.log("Contacts and history arrive on the webhook over the next minutes. Check: pnpm wa:sync --from-db");
+    process.exit(0);
+  }
+  if (results.some((r) => r.windowClosed)) {
+    console.log(
+      "Meta only allows this within 24 h of onboarding (counted from the first signup of this number, even a failed one).\n" +
+        "Signup requests it automatically now; if it was refused there too, the fallback is pnpm import:chat-export.",
+    );
+  }
+  process.exit(1);
 }
 
 if (!cfg.databaseUrl) {
