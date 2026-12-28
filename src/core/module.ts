@@ -5,6 +5,7 @@ import type { InboxRow } from "./db/schema";
 import type { Deps } from "./inbound/router";
 import type { TemplateDef } from "./wa/provider/types";
 import type { Incoming } from "./wa/types";
+import type { GroupField } from "./wa/normalize";
 
 /** A timed job the worker runs from its start loop (never from tick/drain). */
 export type Periodic = { name: string; everyMs: number; run: () => Promise<void> };
@@ -72,6 +73,21 @@ export type Module = {
   handle?(ctx: Ctx, msg: Incoming, info: InboundInfo): Promise<void>;
   /** Gets unclaimed senders. At most one module is `true`; "backup" gets them only when no module is. */
   fallback?: boolean | "backup";
+  /**
+   * Sees every one-to-one message before it is handled, whoever handles it
+   * (the team module copies staff messages to the business brain). Must not
+   * send anything to the sender and must be safe to run twice (retries).
+   */
+  observe?(ctx: Ctx, msg: Incoming, info: InboundInfo): Promise<void>;
+  /**
+   * A message written in a WhatsApp group (`msg.chat` is the group, `msg.phone`
+   * the participant). Group messages never reach `takes`, `claims` or `handle`:
+   * one-to-one flows (orders, shift buttons) don't belong in a group.
+   * Every module with this hook gets each group message.
+   */
+  handleGroup?(ctx: Ctx, msg: Incoming & { chat: string }, info: InboundInfo): Promise<void>;
+  /** A Groups API webhook (`groups[]` item): created/deleted, joins and leaves, settings, suspension. Idempotent. */
+  onGroupUpdate?(deps: Deps, field: GroupField, update: Record<string, unknown>): Promise<void>;
   /** Take a customer message another module couldn't answer (`ctx.passOn`). True = taken. */
   answers?(ctx: Ctx, msg: Incoming): Promise<boolean>;
   /** HTTP routes. */

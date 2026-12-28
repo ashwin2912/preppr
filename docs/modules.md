@@ -8,6 +8,7 @@ Preppr is a shared messaging core (`src/core/`) and business modules (`src/modul
 | `shopify` | `SHOPIFY_SHOP`, `SHOPIFY_WEBHOOK_SECRET`, `STORE_NAME`, `STORE_NUMBERS` are set | New-order alerts to a store's staff, STOP/START |
 | `ops` | `OPS_OWNER_NUMBERS` is set | Team roles in the database, shifts, cover, reminders ([ops.md](ops.md)) |
 | `brain` | `BRAIN_URL` and `BRAIN_SECRET` are set | Customer questions answered by an outside service ([brain-contract.md](brain-contract.md)) |
+| `team` | `TEAM_BRAIN_URL` and `TEAM_BRAIN_SECRET` are set | The team's chat kept by the business brain; WhatsApp groups with `TEAM_GROUPS=1` ([team-brain.md](team-brain.md)) |
 
 `MODULES=kitchen,shopify` forces the list. A listed module whose settings are missing fails at startup. Startup also fails when no module is on, and when a module's settings are only partly set.
 

@@ -111,6 +111,11 @@ export type Incoming = {
   /** Button / list reply id, if interactive. */
   replyId: string | null;
   raw: unknown;
+  /**
+   * Sent in a WhatsApp group: the chat key (`group:<id>`). Then `phone` is the
+   * participant who wrote, or `user:<BSUID>` when Meta hides their number.
+   */
+  chat?: string;
 };
 
 export const MEDIA_TYPES = new Set(["audio", "voice", "image", "video", "document", "sticker", "contacts", "location"]);

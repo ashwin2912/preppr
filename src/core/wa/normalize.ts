@@ -15,10 +15,18 @@ export type InboundEvent =
   | { kind: "contacts_sync"; items: unknown[] }
   /** Account-level news from Meta: a WABA shared with our app (signup), violations, removal. */
   | { kind: "account_update"; event: string; wabaId: string | null; ownerBusinessId: string | null; detail: Record<string, unknown> }
+  /** A participant wrote in a WhatsApp group (`messages[].group_id`). */
+  | { kind: "group_message"; message: InboundMessage; groupId: string; userId: string | null; profileName: string | null }
+  /** Group lifecycle, participants, settings or suspension (Groups API webhooks), one per `groups[]` item. */
+  | { kind: "group_update"; field: GroupField; update: Record<string, unknown> }
   /** A known envelope with a field we don't act on. */
   | { kind: "ignored"; field: string }
   /** Nothing we recognize: kept in raw_webhooks and alerted on. */
   | { kind: "unknown"; reason: string };
+
+export const GROUP_FIELDS = ["group_lifecycle_update", "group_participants_update", "group_settings_update", "group_status_update"] as const;
+export type GroupField = (typeof GROUP_FIELDS)[number];
+const isGroupField = (f: string): f is GroupField => (GROUP_FIELDS as readonly string[]).includes(f);
 
 export type Shape = "meta_entry" | "d360_event" | "unknown";
 
@@ -47,6 +55,10 @@ const hasDeclined = (chunk: unknown) =>
 /** One `field` + `value` pair (a Meta change, or a 360dialog event's data). */
 function fromChange(field: string, value: Record<string, unknown>, out: InboundEvent[], strict: boolean) {
   const arr = (k: string) => (Array.isArray(value[k]) ? (value[k] as unknown[]) : []);
+  if (isGroupField(field)) {
+    for (const g of arr("groups")) if (isObj(g)) out.push({ kind: "group_update", field, update: g });
+    return;
+  }
   switch (field) {
     case "smb_message_echoes":
       out.push({ kind: "echo", echoes: arr("message_echoes") });
@@ -77,8 +89,20 @@ function fromChange(field: string, value: Record<string, unknown>, out: InboundE
     case "messages": {
       const statuses = arr("statuses");
       if (statuses.length) out.push({ kind: "status", statuses });
-      const contacts = arr("contacts") as { wa_id?: string; profile?: { name?: string } }[];
+      const contacts = arr("contacts") as { wa_id?: string; user_id?: string; profile?: { name?: string } }[];
       for (const raw of arr("messages")) {
+        if (isObj(raw) && typeof raw.group_id === "string" && raw.group_id) {
+          // A participant may hide their number (username): then only the BSUID identifies them.
+          const userId = typeof raw.from_user_id === "string" && raw.from_user_id ? raw.from_user_id : null;
+          const m = InboundMessageSchema.safeParse({ ...raw, from: typeof raw.from === "string" ? raw.from : "" });
+          if (!m.success || (!m.data.from && !userId)) {
+            out.push({ kind: "unknown", reason: "unparseable group message" });
+            continue;
+          }
+          const c = contacts.find((x) => (m.data.from && x?.wa_id === m.data.from) || (userId && x?.user_id === userId));
+          out.push({ kind: "group_message", message: m.data, groupId: raw.group_id, userId, profileName: c?.profile?.name?.trim().slice(0, 60) || null });
+          continue;
+        }
         const m = InboundMessageSchema.safeParse(raw);
         if (!m.success) {
           out.push({ kind: "unknown", reason: "unparseable message" });

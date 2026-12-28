@@ -12,11 +12,18 @@ import { recordContacts, recordEchoes, recordHistory } from "./coexistence";
 import { recordAccountUpdate } from "../signup/trail";
 import { tagIntent } from "./state";
 import { moduleFor, modulesOf } from "../module";
+import { groupChat, isGroupChat } from "../wa/groups";
 
 export type Deps = Omit<Ctx, "db"> & { db: DB };
 
 export function toIncoming(m: InboundMessage, phone: string): Incoming {
   const reply = m.interactive?.button_reply ?? m.interactive?.list_reply;
+  if (isGroupChat(phone)) {
+    // The inbox row is keyed by the group; the sender is inside the payload.
+    const userId = (m as { from_user_id?: unknown }).from_user_id;
+    const sender = normalizePhone(m.from) ?? (typeof userId === "string" && userId ? `user:${userId}` : "unknown");
+    return { id: m.id, phone: sender, type: m.type, text: m.text?.body ?? "", replyId: null, raw: m, chat: phone };
+  }
   return {
     id: m.id,
     phone,
@@ -61,6 +68,13 @@ export async function applyEvents(deps: Deps, events: InboundEvent[], receivedAt
     switch (ev.kind) {
       case "message":
         if (await enqueueMessage(deps, ev.message, ev.profileName, receivedAt)) queued++;
+        break;
+      case "group_message":
+        if (await enqueueGroupMessage(deps, ev.message, ev.groupId, ev.profileName, receivedAt)) queued++;
+        break;
+      case "group_update":
+        for (const m of modulesOf(deps.cfg)) await m.onGroupUpdate?.(deps, ev.field, ev.update);
+        if (!modulesOf(deps.cfg).some((m) => m.onGroupUpdate)) log.info("group webhook, no module for groups", { field: ev.field });
         break;
       case "status":
         await recordStatuses(deps, ev.statuses);
@@ -111,6 +125,17 @@ async function enqueueMessage(deps: Deps, m: InboundMessage, profileName: string
   return inserted.length > 0;
 }
 
+/** A group message into the inbox under the group's chat key: one group's messages stay in order. */
+async function enqueueGroupMessage(deps: Deps, m: InboundMessage, groupId: string, profileName: string | null, receivedAt: Date): Promise<boolean> {
+  const inserted = await deps.db
+    .insert(inbox)
+    .values({ waMessageId: m.id, phone: groupChat(groupId), payload: m, profileName, createdAt: receivedAt, nextAttemptAt: deps.now() })
+    .onConflictDoNothing()
+    .returning({ id: inbox.id });
+  if (!inserted.length) log.info("duplicate delivery ignored", { id: m.id });
+  return inserted.length > 0;
+}
+
 export const RATE_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 };
 
 /**
@@ -151,7 +176,19 @@ export async function handleInbound(deps: Deps, row: InboxRow) {
     }
   }
 
+  if (msg.chat) return routeGroup(ctx, { ...msg, chat: msg.chat }, row.profileName);
   await route(ctx, msg, row.profileName, row.attempts === 1);
+}
+
+/** Group messages go only to modules that handle groups; no read receipts there. */
+async function routeGroup(ctx: Ctx, msg: Incoming & { chat: string }, profileName: string | null) {
+  const mods = modulesOf(ctx.cfg).filter((m) => m.handleGroup);
+  if (!mods.length) {
+    log.info("group message, no module for groups", { chat: msg.chat });
+    await tagIntent(ctx, msg.id, "group_unhandled");
+    return;
+  }
+  for (const m of mods) await m.handleGroup!(ctx, msg, { profileName, markRead: async () => {} });
 }
 
 async function rateLimitExempt(ctx: Ctx, phone: string): Promise<boolean> {
@@ -176,6 +213,7 @@ async function route(ctx: Ctx, msg: Incoming, profileName: string | null, firstA
   };
   // The module this message is for, else the first that knows the phone by role, else the fallback (kitchen customers).
   const target = await moduleFor(ctx, msg);
+  for (const m of modulesOf(ctx.cfg)) await m.observe?.(ctx, msg, { profileName, markRead });
   if (!target?.module.handle) {
     log.info("no module for sender, bot silent", { phone: msg.phone });
     await tagIntent(ctx, msg.id, "unclaimed");

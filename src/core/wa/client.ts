@@ -2,6 +2,7 @@ import { toWaId } from "../lib/phone";
 import { log } from "../lib/log";
 import type { Outbound } from "./types";
 import { classifySendError, WaSendError } from "./errors";
+import { groupIdOf } from "./groups";
 
 export { WaSendError } from "./errors";
 
@@ -18,7 +19,12 @@ export const BODY_MAX = 4096;
 const INTERACTIVE_BODY_MAX = 1024;
 
 export function toGraphPayload(msg: Outbound): Record<string, unknown> {
-  const base = { messaging_product: "whatsapp", recipient_type: "individual", to: toWaId(msg.to) };
+  const group = groupIdOf(msg.to);
+  // Groups take text, media and templates; Meta refuses buttons and lists there.
+  if (group && (msg.kind === "buttons" || msg.kind === "list")) throw new WaSendError(`${msg.kind} can't be sent to a group`, 400, null, false);
+  const base = group
+    ? { messaging_product: "whatsapp", recipient_type: "group", to: group }
+    : { messaging_product: "whatsapp", recipient_type: "individual", to: toWaId(msg.to) };
   switch (msg.kind) {
     case "text":
       return { ...base, type: "text", text: { body: clip(msg.body, BODY_MAX), preview_url: true } };
